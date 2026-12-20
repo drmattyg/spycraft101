@@ -1,21 +1,54 @@
 import * as THREE from 'three';
 import {
   AVATARS,
+  FURNITURE,
+  ROOF_INDEX,
   TUNING,
   type Aabb,
+  type Building,
+  type DoorInfo,
   type EntityState,
-  type RoomGeometry,
   type Vec3,
 } from '@spycraft/shared';
 
 /** Vertical resolution the scene renders at before being scaled up, for the retro look. */
 const INTERNAL_LINES = 480;
+const WALL_COLORS = [0x7b8a9a, 0x8a9a7b, 0x9a8a7b];
+const COLORS = {
+  floor: 0x5a3e2b,
+  ceiling: 0x6e6a5e,
+  roof: 0x4a4a50,
+  parapet: 0x6a6a70,
+  door: 0x6b4423,
+  ladder: 0xb0b0b8,
+  sky: 0x24324a,
+  dark: 0x0b0b10,
+};
+
+function boxMesh(b: Aabb, material: THREE.Material): THREE.Mesh {
+  const mesh = new THREE.Mesh(
+    new THREE.BoxGeometry(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z),
+    material,
+  );
+  mesh.position.set((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, (b.min.z + b.max.z) / 2);
+  return mesh;
+}
+
+interface DoorView {
+  info: DoorInfo;
+  pivot: THREE.Group;
+}
 
 export class GameScene {
   readonly renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
-  private camera = new THREE.PerspectiveCamera(70, 1, 0.05, 60);
+  private camera = new THREE.PerspectiveCamera(70, 1, 0.05, 80);
   private others = new Map<string, THREE.Group>();
+  private roomGroups: THREE.Group[] = [];
+  private doors: DoorView[] = [];
+  private building: Building | null = null;
+  private mats = new Map<number, THREE.Material>();
+  private fog = new THREE.Fog(COLORS.dark, 8, 26);
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({
@@ -24,14 +57,24 @@ export class GameScene {
       powerPreference: 'high-performance',
     });
     this.renderer.setPixelRatio(1);
-    this.scene.background = new THREE.Color(0x0b0b10);
-    this.scene.fog = new THREE.Fog(0x0b0b10, 6, 22);
-    this.scene.add(new THREE.HemisphereLight(0xfff4d6, 0x303040, 1.6));
-    const sun = new THREE.DirectionalLight(0xffffff, 1.2);
+    this.scene.background = new THREE.Color(COLORS.dark);
+    this.scene.fog = this.fog;
+    this.scene.add(new THREE.HemisphereLight(0xfff4d6, 0x404050, 1.8));
+    const sun = new THREE.DirectionalLight(0xffffff, 1.0);
     sun.position.set(3, 8, 5);
     this.scene.add(sun);
     this.resize();
     window.addEventListener('resize', () => this.resize());
+  }
+
+  private mat(color: number, unlit = false): THREE.Material {
+    const key = unlit ? -color - 1 : color;
+    let m = this.mats.get(key);
+    if (!m) {
+      m = unlit ? new THREE.MeshBasicMaterial({ color }) : new THREE.MeshLambertMaterial({ color });
+      this.mats.set(key, m);
+    }
+    return m;
   }
 
   private resize(): void {
@@ -43,38 +86,135 @@ export class GameScene {
     this.camera.updateProjectionMatrix();
   }
 
-  buildRoom(room: RoomGeometry): void {
-    const s = room.size;
-    const floor = new THREE.Mesh(
-      new THREE.PlaneGeometry(s, s, 8, 8),
-      new THREE.MeshLambertMaterial({ color: 0x5a3e2b }),
-    );
-    floor.rotation.x = -Math.PI / 2;
-    floor.position.set(s / 2, 0, s / 2);
-    this.scene.add(floor);
-    const grid = new THREE.GridHelper(s, 8, 0x3a281c, 0x3a281c);
-    grid.position.set(s / 2, 0.005, s / 2);
-    this.scene.add(grid);
-    // Unlit so it is not lost in shadow; the lights all point down.
-    const ceiling = new THREE.Mesh(
-      new THREE.PlaneGeometry(s, s),
-      new THREE.MeshBasicMaterial({ color: 0x6e6a5e }),
-    );
-    ceiling.rotation.x = Math.PI / 2;
-    ceiling.position.set(s / 2, room.height, s / 2);
-    this.scene.add(ceiling);
-    room.walls.forEach((w, i) => this.addBox(w, i % 2 ? 0x8a9a7b : 0x7b8a9a));
-    for (const f of room.furniture) this.addBox(f, 0x9c6b30);
+  buildBuilding(b: Building): void {
+    this.building = b;
+    this.roomGroups = Array.from({ length: b.rooms.length + 1 }, () => {
+      const g = new THREE.Group();
+      g.visible = false;
+      this.scene.add(g);
+      return g;
+    });
+    for (const s of b.solids) {
+      const floorNo = s.room === ROOF_INDEX ? 0 : b.rooms[s.room]!.floor;
+      const color =
+        s.kind === 'wall'
+          ? WALL_COLORS[floorNo]!
+          : s.kind === 'floor'
+            ? s.room === ROOF_INDEX
+              ? COLORS.roof
+              : COLORS.floor
+            : s.kind === 'ceiling'
+              ? COLORS.ceiling
+              : COLORS.parapet;
+      this.roomGroups[s.room]!.add(boxMesh(s.box, this.mat(color, s.kind === 'ceiling')));
+    }
+    for (const f of b.furniture) {
+      const def = FURNITURE[f.kind];
+      const g = this.roomGroups[f.room]!;
+      g.add(boxMesh(f.box, this.mat(def.color)));
+      if (f.kind === 'tv') {
+        // Screen: a lighter panel on the top half of the front.
+        const fx = -Math.sin(f.facing) * 0.01;
+        const fz = -Math.cos(f.facing) * 0.01;
+        const b2 = f.box;
+        const inset = 0.08;
+        const along = Math.abs(Math.sin(f.facing)) < 0.5 ? 'x' : 'z';
+        const front = {
+          x: fx > 0 ? b2.max.x : fx < 0 ? b2.min.x : 0,
+          z: fz > 0 ? b2.max.z : fz < 0 ? b2.min.z : 0,
+        };
+        const screen: Aabb =
+          along === 'x'
+            ? {
+                min: { x: b2.min.x + inset, y: b2.min.y + 0.55, z: front.z - 0.01 },
+                max: { x: b2.max.x - inset, y: b2.max.y - inset, z: front.z + 0.01 },
+              }
+            : {
+                min: { x: front.x - 0.01, y: b2.min.y + 0.55, z: b2.min.z + inset },
+                max: { x: front.x + 0.01, y: b2.max.y - inset, z: b2.max.z - inset },
+              };
+        g.add(boxMesh(screen, this.mat(0x7fa7a0, true)));
+      }
+    }
+    for (const l of b.ladders) {
+      const v = l.volume;
+      const g = this.roomGroups[l.from]!;
+      const x = l.wallSide === 'x+' ? v.max.x - 0.06 : v.min.x + 0.06;
+      const cz = (v.min.z + v.max.z) / 2;
+      const top = v.max.y - TUNING.building.ladderTopClearance + 1;
+      const m = this.mat(COLORS.ladder);
+      for (const dz of [-0.3, 0.3]) {
+        g.add(
+          boxMesh(
+            {
+              min: { x: x - 0.03, y: v.min.y, z: cz + dz - 0.03 },
+              max: { x: x + 0.03, y: top, z: cz + dz + 0.03 },
+            },
+            m,
+          ),
+        );
+      }
+      for (let y = v.min.y + 0.3; y < top; y += 0.35) {
+        g.add(
+          boxMesh(
+            {
+              min: { x: x - 0.03, y, z: cz - 0.3 },
+              max: { x: x + 0.03, y: y + 0.04, z: cz + 0.3 },
+            },
+            m,
+          ),
+        );
+      }
+    }
+    for (const d of b.doors) {
+      const box = d.box;
+      const pivot = new THREE.Group();
+      // Hinge at the low end of the doorway, in the middle of the wall.
+      const hx = d.along === 'x' ? box.min.x : (box.min.x + box.max.x) / 2;
+      const hz = d.along === 'z' ? box.min.z : (box.min.z + box.max.z) / 2;
+      pivot.position.set(hx, box.min.y, hz);
+      const panelBox: Aabb = {
+        min: { x: box.min.x - hx, y: 0, z: box.min.z - hz },
+        max: { x: box.max.x - hx, y: box.max.y - box.min.y, z: box.max.z - hz },
+      };
+      // Doors are a bit thinner than the wall so the frame reads.
+      if (d.along === 'x') {
+        panelBox.min.z += 0.04;
+        panelBox.max.z -= 0.04;
+      } else {
+        panelBox.min.x += 0.04;
+        panelBox.max.x -= 0.04;
+      }
+      pivot.add(boxMesh(panelBox, this.mat(COLORS.door)));
+      // Knob.
+      const kx = d.along === 'x' ? panelBox.max.x - 0.15 : 0;
+      const kz = d.along === 'z' ? panelBox.max.z - 0.15 : 0;
+      const knob = boxMesh(
+        {
+          min: { x: kx - 0.12, y: 1.0, z: kz - 0.12 },
+          max: { x: kx + 0.12, y: 1.08, z: kz + 0.12 },
+        },
+        this.mat(0xc9a227),
+      );
+      pivot.add(knob);
+      this.scene.add(pivot);
+      this.doors.push({ info: d, pivot });
+    }
   }
 
-  private addBox(b: Aabb, color: number): void {
-    const size = new THREE.Vector3(b.max.x - b.min.x, b.max.y - b.min.y, b.max.z - b.min.z);
-    const mesh = new THREE.Mesh(
-      new THREE.BoxGeometry(size.x, size.y, size.z),
-      new THREE.MeshLambertMaterial({ color }),
-    );
-    mesh.position.set((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, (b.min.z + b.max.z) / 2);
-    this.scene.add(mesh);
+  setDoorOpen(id: number, open: boolean): void {
+    const d = this.doors[id];
+    if (d) d.pivot.rotation.y = open ? -Math.PI / 2 : 0;
+  }
+
+  /** Shows only the given rooms, plus doors touching them. */
+  setVisibleRooms(rooms: Set<number>): void {
+    this.roomGroups.forEach((g, i) => (g.visible = rooms.has(i)));
+    for (const d of this.doors) d.pivot.visible = rooms.has(d.info.a) || rooms.has(d.info.b);
+    const outside = rooms.has(ROOF_INDEX);
+    const bg = outside ? COLORS.sky : COLORS.dark;
+    (this.scene.background as THREE.Color).setHex(bg);
+    this.fog.color.setHex(bg);
   }
 
   private makeAvatar(e: EntityState): THREE.Group {
@@ -124,5 +264,9 @@ export class GameScene {
     this.camera.position.set(eye.x, eye.y + TUNING.player.eyeHeight, eye.z);
     this.camera.rotation.set(0, yaw, 0, 'YXZ');
     this.renderer.render(this.scene, this.camera);
+  }
+
+  get loaded(): boolean {
+    return this.building !== null;
   }
 }

@@ -18,18 +18,48 @@ export const TUNING = {
     codeAlphabet: 'ABCDEFGHJKLMNPQRSTUVWXYZ',
     maxPlayers: 2,
   },
-  room: {
-    /** Interior width and depth in metres. */
-    size: 8,
-    height: 4,
+  building: {
+    /** Rooms per side on each floor. */
+    gridSize: 3,
+    floors: 3,
+    /** Room interior width and depth in metres. */
+    roomSize: 8,
+    /** Room interior height. */
+    roomHeight: 4,
     wallThickness: 0.2,
+    slabThickness: 0.2,
+    doorWidth: 1.2,
+    doorHeight: 2.2,
+    /** Chance of each extra door beyond the spanning tree. */
+    extraDoorChance: 0.3,
+    /** Ladders between each pair of floors. */
+    verticalLinksMin: 3,
+    verticalLinksMax: 4,
+    hatchSize: 1.2,
+    /** Gap between a hatch and the walls of its corner. Keep 0 so a climber pressed into the corner fits. */
+    hatchInset: 0,
+    /** Ladder volume reaches this far above the upper floor so you can step off. */
+    ladderTopClearance: 0.3,
+    parapetHeight: 1.0,
+    /** Furniture wall slots sit this far either side of a wall's centre (doors use the centre). */
+    furnitureSlotOffset: 2.4,
+    fireExtinguisherChance: 0.3,
   },
   player: {
     radius: 0.35,
     height: 1.7,
     eyeHeight: 1.55,
     walkSpeed: 4.5,
-    /** Distance from the walls at spawn. */
-    spawnInset: 1.2,
+    gravity: 20,
+    jumpSpeed: 6.5,
+    climbSpeed: 2.5,
+    /** Sinking speed on a ladder when not pressing up or down. */
+    ladderSlideSpeed: 1.0,
+    /** Horizontal speed multiplier while on a ladder. */
+    ladderMoveScale: 0.5,
+    /** How far you can reach to use doors and furniture. */
+    reach: 2.0,
+    /** Cosine of the widest angle off your facing that still counts as aiming at something. */
+    aimCone: 0.6,
   },
 } as const;

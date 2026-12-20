@@ -1,9 +1,8 @@
 import type { AvatarId } from '../content/avatars.ts';
-import type { InputCommand } from '../sim/movement.ts';
+import type { InputCommand, MoverState } from '../sim/movement.ts';
 import type { Vec3 } from '../util/math.ts';
-import type { RoomGeometry } from '../world/room.ts';
 
-export const PROTOCOL_VERSION = 1;
+export const PROTOCOL_VERSION = 2;
 
 // ---- Client to server ----
 
@@ -29,13 +28,19 @@ export interface InputMsg {
   t: 'input';
   cmds: InputCommand[];
 }
+/** Discrete requests. The server decides what they hit, from its own copy of your position and aim. */
+export type ActionKind = 'use';
+export interface ActionMsg {
+  t: 'action';
+  kind: ActionKind;
+}
 export interface PingMsg {
   t: 'ping';
   clientTime: number;
 }
 
 export type ClientMessage =
-  HelloMsg | CreateMatchMsg | JoinMatchMsg | ReadyMsg | InputMsg | PingMsg;
+  HelloMsg | CreateMatchMsg | JoinMatchMsg | ReadyMsg | InputMsg | ActionMsg | PingMsg;
 
 // ---- Server to client ----
 
@@ -57,9 +62,13 @@ export interface LobbyStateMsg {
 }
 export interface MatchStartMsg {
   t: 'matchStart';
+  /** The building is generated from this on both sides (generateBuilding). */
   seed: number;
-  room: RoomGeometry;
-  you: { id: string; pos: Vec3; yaw: number };
+  you: { id: string; state: MoverState };
+}
+export interface DoorState {
+  id: number;
+  open: boolean;
 }
 export interface EntityState {
   id: string;
@@ -72,9 +81,11 @@ export interface SnapshotMsg {
   tick: number;
   /** Highest input seq the server has applied for you. */
   ackSeq: number;
-  you: { pos: Vec3; yaw: number };
+  you: MoverState;
   /** Other players you can currently see. */
   others: EntityState[];
+  /** Doors of the room you are in. */
+  doors: DoorState[];
 }
 export interface ErrorMsg {
   t: 'error';

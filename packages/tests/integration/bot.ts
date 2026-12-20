@@ -6,6 +6,7 @@ import {
   encode,
   type ClientMessage,
   type InputCommand,
+  type MoverState,
   type ServerMessage,
 } from '@spycraft/shared';
 
@@ -83,6 +84,39 @@ export class Bot {
       this.send({ t: 'input', cmds });
       await new Promise((r) => setTimeout(r, (batch * 1000) / TUNING.net.moveStepHz));
     }
+  }
+
+  /** Latest own state from a snapshot. */
+  get state(): MoverState | null {
+    for (let i = this.messages.length - 1; i >= 0; i--) {
+      const m = this.messages[i]!;
+      if (m.t === 'snapshot') return m.you;
+    }
+    return null;
+  }
+
+  /** Walks in a straight line toward (x, z) until within tolerance. */
+  async walkTo(x: number, z: number, tolerance = 0.3, timeoutMs = 8000): Promise<void> {
+    const end = Date.now() + timeoutMs;
+    for (;;) {
+      const s = this.state;
+      if (s) {
+        const dx = x - s.pos.x;
+        const dz = z - s.pos.z;
+        if (Math.hypot(dx, dz) < tolerance) return;
+        await this.move(4, { moveZ: 1, yaw: Math.atan2(-dx, -dz) });
+      } else {
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      if (Date.now() > end)
+        throw new Error(`walkTo(${x}, ${z}) timed out at ${JSON.stringify(s?.pos)}`);
+    }
+  }
+
+  /** Turns to face (x, z) without moving. */
+  async face(x: number, z: number): Promise<void> {
+    const s = this.state!;
+    await this.move(4, { yaw: Math.atan2(-(x - s.pos.x), -(z - s.pos.z)) });
   }
 
   get lastSeq(): number {

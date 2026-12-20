@@ -1,6 +1,6 @@
 import { TUNING } from '../content/tuning.ts';
 import { clamp, finiteOr, wrapAngle, type Vec3 } from '../util/math.ts';
-import type { CollisionWorld } from '../world/collision.ts';
+import { pointInAabb, type Aabb, type CollisionWorld } from '../world/collision.ts';
 
 /** One fixed movement step's worth of player input. */
 export interface InputCommand {
@@ -27,6 +27,19 @@ export const BUTTON = {
 export interface MoverState {
   pos: Vec3;
   yaw: number;
+  /** Vertical speed, m/s. */
+  vy: number;
+  grounded: boolean;
+}
+
+/** What movement needs to know about the world. */
+export interface MovementEnv {
+  collision: CollisionWorld;
+  ladders: readonly { volume: Aabb }[];
+}
+
+export function newMover(pos: Vec3, yaw: number): MoverState {
+  return { pos: { ...pos }, yaw, vy: 0, grounded: true };
 }
 
 /** Cleans an input from the network so the sim never sees NaN or out-of-range values. */
@@ -41,12 +54,14 @@ export function sanitizeInput(raw: Partial<InputCommand>): InputCommand {
   };
 }
 
+/** Horizontal unit vector the player faces at this yaw. */
+export function forwardOf(yaw: number): { x: number; z: number } {
+  return { x: -Math.sin(yaw), z: -Math.cos(yaw) };
+}
+
 /** Advances a mover by one fixed step. Pure; same result on client and server. */
-export function stepMovement(
-  state: MoverState,
-  input: InputCommand,
-  world: CollisionWorld,
-): MoverState {
+export function stepMovement(state: MoverState, input: InputCommand, env: MovementEnv): MoverState {
+  const P = TUNING.player;
   const dt = 1 / TUNING.net.moveStepHz;
   let mx = input.moveX;
   let mz = input.moveZ;
@@ -55,15 +70,31 @@ export function stepMovement(
     mx /= len;
     mz /= len;
   }
+  // Ladder check uses a point just above the feet so you can stand at the bottom of one.
+  const probe = { x: state.pos.x, y: state.pos.y + 0.05, z: state.pos.z };
+  const onLadder = env.ladders.some((l) => pointInAabb(probe, l.volume));
+
+  let vy = state.vy;
+  let scale = 1;
+  if (onLadder) {
+    vy = mz > 0 ? P.climbSpeed * mz : mz < 0 ? P.climbSpeed * mz : -P.ladderSlideSpeed;
+    scale = P.ladderMoveScale;
+  } else if (state.grounded && input.buttons & BUTTON.jump) {
+    vy = P.jumpSpeed;
+  } else {
+    vy -= P.gravity * dt;
+  }
+
   const sin = Math.sin(input.yaw);
   const cos = Math.cos(input.yaw);
   // forward = (-sin, -cos), right = (cos, -sin)
-  const speed = TUNING.player.walkSpeed * dt;
+  const speed = P.walkSpeed * dt * scale;
   const delta = {
     x: (mx * cos - mz * sin) * speed,
-    y: 0,
+    y: vy * dt,
     z: (-mx * sin - mz * cos) * speed,
   };
-  const pos = world.moveAndSlide(state.pos, delta, TUNING.player.radius, TUNING.player.height);
-  return { pos, yaw: input.yaw };
+  const r = env.collision.moveAndSlide(state.pos, delta, P.radius, P.height);
+  if (r.grounded || r.hitCeiling) vy = 0;
+  return { pos: r.pos, yaw: input.yaw, vy, grounded: r.grounded };
 }
