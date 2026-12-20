@@ -93,10 +93,11 @@ export class Match {
   }
 
   /** Handles a discrete request. The sim works out the target from its own state. */
-  action(id: string, kind: ActionKind): void {
+  action(id: string, kind: ActionKind, itemId: number | null = null): void {
     if (this.phase !== 'playing' || !this.sim) return;
     if (kind === 'use') this.sim.use(id);
     else if (kind === 'useKey') this.sim.useKey(id);
+    else if (kind === 'equip') this.sim.equip(id, itemId);
   }
 
   /**

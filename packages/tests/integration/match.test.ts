@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startServer, type RunningServer } from '@spycraft/server';
-import { MatchSim, TUNING, doorsOfRoom, generateBuilding, roomAt } from '@spycraft/shared';
+import { BUTTON, MatchSim, TUNING, doorsOfRoom, generateBuilding, roomAt } from '@spycraft/shared';
 import { Bot } from './bot.ts';
 
 let server: RunningServer;
@@ -161,6 +161,58 @@ describe('two bots over a real server', () => {
     );
     a.close();
   });
+
+  it(
+    'A crosses the building, punches B to death, and B respawns',
+    { timeout: 90_000 },
+    async () => {
+      const a = new Bot(url);
+      const b = new Bot(url);
+      await Promise.all([a.connect(), b.connect()]);
+      a.send({ t: 'createMatch', avatar: 'walther', solo: false });
+      const { code } = await a.waitFor('lobbyState');
+      b.send({ t: 'joinMatch', code, avatar: 'ginger' });
+      await b.waitFor('lobbyState', (m) => m.players.length === 2);
+      a.send({ t: 'ready' });
+      b.send({ t: 'ready' });
+      const [startA, startB] = await Promise.all([
+        a.waitFor('matchStart'),
+        b.waitFor('matchStart'),
+      ]);
+      await a.waitFor('snapshot');
+      const building = generateBuilding(startA.seed);
+      const bRoom = roomAt(startB.you.state.pos);
+      await a.travelTo(building, bRoom);
+      expect(roomAt(a.state!.pos)).toBe(bRoom);
+
+      // Now in the same room, A can see B.
+      const seen = await a.waitFor('snapshot', (s) => s.others.length === 1);
+      const target = seen.others[0]!.pos;
+      const me = a.state!.pos;
+      const d = Math.hypot(target.x - me.x, target.z - me.z);
+      await a.walkTo(
+        target.x - ((target.x - me.x) / d) * 1.0,
+        target.z - ((target.z - me.z) / d) * 1.0,
+        0.2,
+      );
+      const yaw = Math.atan2(-(target.x - a.state!.pos.x), -(target.z - a.state!.pos.z));
+      const killed = a.waitFor('snapshot', (s) => s.events.some((e) => e.t === 'killed'), 20_000);
+      let done = false;
+      void killed.then(() => (done = true));
+      while (!done) await a.move(8, { yaw, buttons: BUTTON.fire });
+      await b.waitFor('snapshot', (s) => s.events.some((e) => e.t === 'died'));
+      expect(b.snapshot!.me.dead).toBe(true);
+      // B is back after the respawn delay, somewhere else, at full health.
+      await b.waitFor(
+        'snapshot',
+        (s) => s.events.some((e) => e.t === 'respawned'),
+        (TUNING.combat.respawnSeconds + 3) * 1000,
+      );
+      expect(b.snapshot!.me.hp).toBe(TUNING.combat.maxHp);
+      a.close();
+      b.close();
+    },
+  );
 
   it('lets a dropped player rejoin their match with the same spy', async () => {
     const a = new Bot(url);

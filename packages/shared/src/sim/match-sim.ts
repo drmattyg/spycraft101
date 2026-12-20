@@ -2,6 +2,7 @@ import { FURNITURE } from '../content/furniture.ts';
 import { ITEMS, type Item } from '../content/items.ts';
 import { TUNING } from '../content/tuning.ts';
 import type {
+  BagState,
   BusyKind,
   DoorState,
   EntityState,
@@ -25,9 +26,13 @@ import {
   type FurnitureInfo,
 } from '../world/building.ts';
 import type { BoxCollisionWorld } from '../world/collision.ts';
+import { WEAPONS, damageAt, weaponOfItem, type WeaponKind } from '../content/weapons.ts';
+import { positionAt, rayHitsCylinder } from './combat.ts';
 import { findTarget } from './interact.ts';
 import { placeItems, type FloorItem } from './items.ts';
 import {
+  BUTTON,
+  forwardOf,
   newMover,
   stepMovement,
   type InputCommand,
@@ -42,6 +47,15 @@ interface Busy {
   startPos: Vec3;
   door?: DoorInfo;
   furniture?: FurnitureInfo;
+  bagId?: number;
+}
+
+/** A dead player's dropped belongings. */
+export interface DroppedBag {
+  id: number;
+  pos: Vec3;
+  room: number;
+  items: Item[];
 }
 
 export interface SimPlayer {
@@ -53,6 +67,17 @@ export interface SimPlayer {
   busy: Busy | null;
   /** Events waiting for this player's next snapshot. */
   events: GameEvent[];
+  hp: number;
+  dead: boolean;
+  respawnTick: number;
+  /** Item id of the held weapon; null means fists. */
+  equipped: number | null;
+  /** Seconds until the next attack is allowed, counted down per movement step. */
+  cooldown: number;
+  /** Fire button state on the previous step, so an empty gun clicks once per pull. */
+  wasFiring: boolean;
+  /** Recent positions by tick, for lag compensation. */
+  history: { tick: number; pos: Vec3 }[];
 }
 
 interface DoorRuntime {
@@ -75,6 +100,7 @@ export class MatchSim {
   /** Furniture id -> hidden contents. */
   readonly containers: Map<number, Item[]>;
   floorItems: FloorItem[];
+  bags: DroppedBag[] = [];
   tick = 0;
   private readonly rng: Rng;
   private nextItemId: number;
@@ -115,6 +141,13 @@ export class MatchSim {
       inventory: [],
       busy: null,
       events: [],
+      hp: TUNING.combat.maxHp,
+      dead: false,
+      respawnTick: 0,
+      equipped: null,
+      cooldown: 0,
+      wasFiring: false,
+      history: [{ tick: this.tick, pos: { ...spawn } }],
     };
     this.players.set(id, p);
     return p;
@@ -123,8 +156,183 @@ export class MatchSim {
   applyInput(id: string, cmd: InputCommand): void {
     const p = this.players.get(id);
     if (!p) return;
-    p.state = stepMovement(p.state, cmd, this.env);
     p.ackSeq = cmd.seq;
+    if (p.dead) return;
+    p.state = stepMovement(p.state, cmd, this.env);
+    p.cooldown = Math.max(0, p.cooldown - 1 / TUNING.net.moveStepHz);
+    const firing = (cmd.buttons & BUTTON.fire) !== 0;
+    if (firing && p.cooldown <= 0 && !p.busy)
+      this.attack(p, cmd.viewTick ?? this.tick, !p.wasFiring);
+    p.wasFiring = firing;
+  }
+
+  // ---- Combat ----
+
+  heldWeapon(p: SimPlayer): WeaponKind {
+    const item = p.equipped === null ? undefined : p.inventory.find((i) => i.id === p.equipped);
+    return (item && weaponOfItem(item.kind)) || 'fists';
+  }
+
+  /** Switch to a weapon in your bag, or fists with null. */
+  equip(id: string, itemId: number | null): void {
+    const p = this.players.get(id);
+    if (!p || p.dead) return;
+    if (itemId === null) {
+      p.equipped = null;
+      return;
+    }
+    const item = p.inventory.find((i) => i.id === itemId);
+    if (item && weaponOfItem(item.kind)) p.equipped = item.id;
+  }
+
+  private attack(p: SimPlayer, viewTick: number, freshPull: boolean): void {
+    const kind = this.heldWeapon(p);
+    const w = WEAPONS[kind];
+    const item = p.inventory.find((i) => i.id === p.equipped);
+    if (w.mode === 'hitscan' && item) {
+      if ((item.uses ?? 0) <= 0) {
+        const box = p.inventory.find((i) => i.kind === 'ammo');
+        if (box) {
+          p.inventory = p.inventory.filter((i) => i !== box);
+          item.uses = (ITEMS[item.kind] as { uses?: number }).uses ?? 0;
+          p.cooldown = TUNING.combat.reloadSeconds;
+          this.tell(p, `Reloaded the ${w.name.toLowerCase()}.`);
+        } else if (freshPull) {
+          p.cooldown = w.cooldown;
+          this.tell(p, 'Click. Out of ammo.');
+        }
+        return;
+      }
+      item.uses = (item.uses ?? 0) - 1;
+    }
+    p.cooldown = w.cooldown;
+    // Rewind everyone else to what this player was looking at.
+    const earliest = this.tick - TUNING.combat.maxRewindSeconds * TUNING.net.tickHz;
+    const at = Math.min(this.tick, Math.max(earliest, viewTick));
+    const targets = [...this.players.values()]
+      .filter((q) => q !== p && !q.dead)
+      .map((q) => ({ q, pos: positionAt(q.history, at) ?? q.state.pos }));
+    const origin = { ...p.state.pos, y: p.state.pos.y + TUNING.combat.rayHeight };
+    const shooterRoom = roomAt(p.state.pos);
+
+    if (w.mode === 'melee') {
+      const f = forwardOf(p.state.yaw);
+      let best: { q: SimPlayer; dist: number } | null = null;
+      for (const { q, pos } of targets) {
+        const dx = pos.x - p.state.pos.x;
+        const dz = pos.z - p.state.pos.z;
+        const dist = Math.hypot(dx, dz);
+        if (dist > w.range + TUNING.player.radius || Math.abs(pos.y - p.state.pos.y) > 1) continue;
+        if (dist > 1e-6 && (dx * f.x + dz * f.z) / dist < w.arc) continue;
+        const wall = this.collision.raycast(origin, { x: dx, y: 0, z: dz }, dist);
+        if (wall && wall.distance < dist - TUNING.player.radius) continue;
+        if (!best || dist < best.dist) best = { q, dist };
+      }
+      this.noise(p, 'punch', shooterRoom, w.noiseRooms);
+      if (best) this.damage(best.q, w.damage, p);
+      return;
+    }
+
+    const hits = new Map<SimPlayer, number>();
+    for (let i = 0; i < w.pellets; i++) {
+      const yaw = p.state.yaw + (this.rng.next() * 2 - 1) * w.spread;
+      const d = forwardOf(yaw);
+      const wall = this.collision.raycast(origin, { x: d.x, y: 0, z: d.z }, w.range);
+      let end = wall ? wall.distance : w.range;
+      let victim: SimPlayer | null = null;
+      for (const { q, pos } of targets) {
+        const t = rayHitsCylinder(origin, d.x, d.z, pos);
+        if (t !== null && t < end) {
+          end = t;
+          victim = q;
+        }
+      }
+      if (victim) hits.set(victim, (hits.get(victim) ?? 0) + damageAt(w, end));
+      const to = { x: origin.x + d.x * end, y: origin.y, z: origin.z + d.z * end };
+      if (i === 0 || victim) this.showShot(p, kind, origin, to);
+    }
+    this.noise(p, 'gunshot', shooterRoom, w.noiseRooms);
+    for (const [q, amount] of hits) this.damage(q, amount, p);
+  }
+
+  /** Tracers go to everyone who can see the shooter's room. */
+  private showShot(p: SimPlayer, weapon: WeaponKind, from: Vec3, to: Vec3): void {
+    const room = roomAt(p.state.pos);
+    for (const q of this.players.values()) {
+      if (q === p || this.roomsSeenFrom(roomAt(q.state.pos)).has(room)) {
+        q.events.push({ t: 'shot', by: p.id, weapon, from, to });
+      }
+    }
+  }
+
+  /** Sounds reach players within `rooms` steps through the grid (floors count as steps). */
+  private noise(source: SimPlayer, sound: SoundKind, room: number, rooms: number): void {
+    for (const q of this.players.values()) {
+      if (q === source) continue;
+      if (this.roomDistance(room, roomAt(q.state.pos)) <= rooms)
+        q.events.push({ t: 'sound', sound, room });
+    }
+  }
+
+  private roomDistance(a: number, b: number): number {
+    const pos = (r: number) => {
+      const info = this.building.rooms[r];
+      return info ? [info.ix, info.iz, info.floor] : [1, 1, TUNING.building.floors];
+    };
+    const [ax, az, af] = pos(a);
+    const [bx, bz, bf] = pos(b);
+    return Math.abs(ax! - bx!) + Math.abs(az! - bz!) + Math.abs(af! - bf!);
+  }
+
+  private damage(victim: SimPlayer, raw: number, by: SimPlayer | null): void {
+    if (victim.dead) return;
+    const amount = Math.max(1, Math.round(raw));
+    victim.hp -= amount;
+    const fromYaw = by
+      ? Math.atan2(-(by.state.pos.x - victim.state.pos.x), -(by.state.pos.z - victim.state.pos.z))
+      : 0;
+    victim.events.push({ t: 'hurt', amount, fromYaw });
+    if (by && by !== victim) by.events.push({ t: 'hitConfirm', amount });
+    if (victim.hp <= 0) this.kill(victim, by);
+  }
+
+  private kill(p: SimPlayer, by: SimPlayer | null): void {
+    p.hp = 0;
+    p.dead = true;
+    p.busy = null;
+    p.respawnTick = this.tick + TUNING.combat.respawnSeconds * TUNING.net.tickHz;
+    if (p.inventory.length) {
+      this.bags.push({
+        id: this.nextItemId++,
+        pos: { ...p.state.pos },
+        room: roomAt(p.state.pos),
+        items: p.inventory,
+      });
+    }
+    p.inventory = [];
+    p.equipped = null;
+    p.events.push({ t: 'died', by: by && by !== p ? by.id : null });
+    if (by && by !== p) by.events.push({ t: 'killed', victim: p.id });
+  }
+
+  private respawn(p: SimPlayer): void {
+    // A random room on any floor, avoiding rooms with someone in them.
+    const occupied = new Set(
+      [...this.players.values()].filter((q) => q !== p).map((q) => roomAt(q.state.pos)),
+    );
+    const rooms = this.building.rooms.filter((r) => !occupied.has(r.index));
+    const r = this.rng.pick(rooms.length ? rooms : this.building.rooms);
+    const pos = {
+      x: (r.bounds.min.x + r.bounds.max.x) / 2,
+      y: r.bounds.min.y,
+      z: (r.bounds.min.z + r.bounds.max.z) / 2,
+    };
+    p.state = newMover(pos, this.rng.next() * Math.PI * 2 - Math.PI);
+    p.hp = TUNING.combat.maxHp;
+    p.dead = false;
+    p.cooldown = 0;
+    p.history = [{ tick: this.tick, pos }];
+    p.events.push({ t: 'respawned' });
   }
 
   // ---- Doors ----
@@ -162,12 +370,13 @@ export class MatchSim {
   /** E: open or close a door, kick a locked one, search a container, or pick up an item. */
   use(id: string): void {
     const p = this.players.get(id);
-    if (!p || p.busy) return;
+    if (!p || p.busy || p.dead) return;
     const room = roomAt(p.state.pos);
     const floor = this.floorItems
       .filter((f) => f.room === room)
       .map((f) => ({ id: f.item.id, pos: f.pos }));
-    const t = findTarget(this.building, p.state, floor);
+    const bags = this.bags.filter((b) => b.room === room);
+    const t = findTarget(this.building, p.state, floor, { bags });
     if (!t) return;
     if (t.kind === 'door') {
       const s = this.doors[t.door.id]!;
@@ -182,6 +391,9 @@ export class MatchSim {
       const time = safe ? TUNING.items.safeTime : TUNING.items.searchTime;
       return this.startBusy(p, safe ? 'safe' : 'search', time, { furniture: t.furniture });
     }
+    if (t.kind === 'bag') {
+      return this.startBusy(p, 'search', TUNING.items.searchTime, { bagId: t.bagId });
+    }
     const i = this.floorItems.findIndex((f) => f.item.id === t.itemId);
     if (i < 0) return;
     if (p.inventory.length >= TUNING.items.bagSize) return this.tell(p, 'Your bag is full.');
@@ -193,7 +405,7 @@ export class MatchSim {
   /** F: lock or unlock the door you face with a key. */
   useKey(id: string): void {
     const p = this.players.get(id);
-    if (!p || p.busy) return;
+    if (!p || p.busy || p.dead) return;
     const key = p.inventory.find((i) => i.kind === 'key');
     if (!key) return this.tell(p, 'You have no key.');
     const t = findTarget(this.building, p.state, [], { doorsOnly: true });
@@ -215,7 +427,7 @@ export class MatchSim {
     p: SimPlayer,
     kind: BusyKind,
     seconds: number,
-    target: { door?: DoorInfo; furniture?: FurnitureInfo },
+    target: { door?: DoorInfo; furniture?: FurnitureInfo; bagId?: number },
   ): void {
     const ticks = Math.max(1, Math.round(seconds * TUNING.net.tickHz));
     p.busy = {
@@ -232,7 +444,11 @@ export class MatchSim {
   /** Advances timed actions. Call once per server tick, after applying inputs. */
   step(): void {
     this.tick++;
+    const keep = TUNING.combat.maxRewindSeconds * TUNING.net.tickHz + 2;
     for (const p of this.players.values()) {
+      p.history.push({ tick: this.tick, pos: { ...p.state.pos } });
+      if (p.history.length > keep) p.history.shift();
+      if (p.dead && this.tick >= p.respawnTick) this.respawn(p);
       const b = p.busy;
       if (!b) continue;
       const moved = Math.hypot(p.state.pos.x - b.startPos.x, p.state.pos.z - b.startPos.z);
@@ -245,6 +461,7 @@ export class MatchSim {
       p.busy = null;
       if (b.door) this.finishKick(p, b.door);
       if (b.furniture) this.finishSearch(p, b.furniture);
+      if (b.bagId !== undefined) this.finishBag(p, b.bagId);
     }
   }
 
@@ -281,6 +498,22 @@ export class MatchSim {
       this.tell(p, `The ${name} is empty.`);
     }
     if (left.length) this.tell(p, 'Your bag is full; some things were left behind.');
+  }
+
+  private finishBag(p: SimPlayer, bagId: number): void {
+    const bag = this.bags.find((b) => b.id === bagId);
+    if (!bag) return;
+    const space = Math.max(0, TUNING.items.bagSize - p.inventory.length);
+    const taken = bag.items.splice(0, space);
+    p.inventory.push(...taken);
+    if (!bag.items.length) this.bags = this.bags.filter((b) => b !== bag);
+    p.events.push({ t: 'searched', furnitureId: -1, found: taken.map((i) => i.kind) });
+    this.tell(
+      p,
+      taken.length
+        ? `Looted: ${taken.map((i) => ITEMS[i.kind].name).join(', ')}.`
+        : 'The bag is empty.',
+    );
   }
 
   /** Loud sounds are heard everywhere in the building. */
@@ -320,7 +553,14 @@ export class MatchSim {
     const others: EntityState[] = [];
     for (const q of this.players.values()) {
       if (q === p || !seen.has(roomAt(q.state.pos))) continue;
-      others.push({ id: q.id, avatar: q.avatar, pos: q.state.pos, yaw: q.state.yaw });
+      others.push({
+        id: q.id,
+        avatar: q.avatar,
+        pos: q.state.pos,
+        yaw: q.state.yaw,
+        dead: q.dead,
+        weapon: this.heldWeapon(q),
+      });
     }
     const doors: DoorState[] = doorsOfRoom(this.building, room).map((d) => ({
       id: d.id,
@@ -348,6 +588,15 @@ export class MatchSim {
       floorItems,
       busy,
       events,
+      me: {
+        hp: p.hp,
+        dead: p.dead,
+        respawnIn: p.dead ? Math.max(0, (p.respawnTick - this.tick) / TUNING.net.tickHz) : 0,
+        equipped: p.equipped,
+      },
+      bags: this.bags
+        .filter((b) => seen.has(b.room))
+        .map((b): BagState => ({ id: b.id, pos: b.pos })),
     };
   }
 

@@ -158,7 +158,7 @@ export function startServer(opts: ServerOptions): Promise<RunningServer> {
           match?.queueInputs(s.playerId, msg.cmds);
           return;
         case 'action':
-          match?.action(s.playerId, msg.kind);
+          match?.action(s.playerId, msg.kind, msg.itemId ?? null);
           return;
         case 'ping':
           link.send({ t: 'pong', clientTime: msg.clientTime, serverTime: Date.now() });

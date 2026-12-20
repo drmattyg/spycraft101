@@ -5,8 +5,11 @@ import {
   ROOF_INDEX,
   TUNING,
   buildingCollision,
+  BUTTON,
   FURNITURE,
   ITEMS,
+  WEAPONS,
+  weaponOfItem,
   findTarget,
   generateBuilding,
   roomAt,
@@ -19,7 +22,10 @@ import {
   type FloorItemState,
   type GameEvent,
   type InputCommand,
+  type BagState,
   type Item,
+  type SelfStatus,
+  type WeaponKind,
   type MoverState,
   type SnapshotMsg,
   type Vec3,
@@ -151,13 +157,20 @@ let predictor: Predictor | null = null;
 let collision: BoxCollisionWorld | null = null;
 /** Visual offset left over from corrections, decayed to zero so snaps are smoothed. */
 let correction: Vec3 = { x: 0, y: 0, z: 0 };
-const remote = new Map<string, { avatar: AvatarId; buf: InterpolationBuffer }>();
+const remote = new Map<
+  string,
+  { avatar: AvatarId; buf: InterpolationBuffer; dead: boolean; weapon: WeaponKind }
+>();
 /** Estimated (local seconds - server seconds). */
 let clockOffset: number | null = null;
 const doorStates: (DoorState | undefined)[] = [];
 let inventory: Item[] = [];
 let floorItems: FloorItemState[] = [];
 let busy: SnapshotMsg['busy'] = null;
+let me: SelfStatus = { hp: TUNING.combat.maxHp, dead: false, respawnIn: 0, equipped: null };
+let bags: BagState[] = [];
+/** Local guess at weapon cooldown, only for instant recoil feedback. */
+let localCooldown = 0;
 /** Containers you have searched and found empty. */
 const searchedEmpty = new Set<number>();
 let seq = 0;
@@ -195,11 +208,11 @@ function startMatch(seed: number, state: MoverState, ackSeq: number): void {
   map = new MapView(building);
   document.body.append(map.el);
   hud.hidden = false;
-  document.body.append(Object.assign(document.createElement('div'), { className: 'crosshair' }));
+  document.body.append(crosshair);
   hint = Object.assign(document.createElement('div'), {
     className: 'hint',
     textContent:
-      'Click to look around. WASD move, Space jump, E use/search, F lock with a key, M map.',
+      'Click to look around. Click to fire. WASD move, Space jump, E use/search, F lock with a key, 1-5 weapons, M map.',
   });
   document.body.append(hint);
   lastFrame = performance.now();
@@ -218,6 +231,8 @@ function onSnapshot(s: SnapshotMsg): void {
   inventory = s.inventory;
   floorItems = s.floorItems;
   busy = s.busy;
+  me = s.me;
+  bags = s.bags;
   for (const e of s.events) onEvent(e);
   const before = predictor.state.pos;
   const after = predictor.reconcile(s.you, s.ackSeq).pos;
@@ -238,9 +253,13 @@ function onSnapshot(s: SnapshotMsg): void {
     seen.add(e.id);
     let r = remote.get(e.id);
     if (!r) {
-      r = { avatar: e.avatar, buf: new InterpolationBuffer() };
+      r = { avatar: e.avatar, buf: new InterpolationBuffer(), dead: e.dead, weapon: e.weapon };
       remote.set(e.id, r);
     }
+    // A respawn is a teleport: don't slide across the building.
+    if (r.dead && !e.dead) r.buf.clear();
+    r.dead = e.dead;
+    r.weapon = e.weapon;
     r.buf.push(serverTime, e.pos, e.yaw);
   }
   for (const id of remote.keys()) if (!seen.has(id)) remote.delete(id);
@@ -277,6 +296,7 @@ function roomLabel(b: Building, room: number): string {
   return r ? `Floor ${r.floor + 1}, room ${ROOM_LABELS[r.ix]}${r.iz + 1}` : '';
 }
 
+const crosshair = Object.assign(document.createElement('div'), { className: 'crosshair' });
 const prompt = document.createElement('div');
 prompt.id = 'prompt';
 document.body.append(prompt);
@@ -297,22 +317,80 @@ function floorName(room: number): string {
   return r ? `floor ${r.floor + 1}` : 'somewhere';
 }
 
-function onEvent(e: GameEvent): void {
-  if (e.t === 'message') say(e.text);
-  else if (e.t === 'sound') {
-    const where = floorName(e.room);
-    say(
-      e.sound === 'kick'
-        ? `BANG! Someone is kicking a door on ${where}.`
-        : `CRASH! A door gave way on ${where}.`,
-    );
-  } else if (e.t === 'searched' && e.found.length === 0) searchedEmpty.add(e.furnitureId);
+const flash = document.createElement('div');
+flash.id = 'flash';
+document.body.append(flash);
+const deathPanel = document.createElement('div');
+deathPanel.id = 'death';
+deathPanel.hidden = true;
+document.body.append(deathPanel);
+
+function flashScreen(color: string): void {
+  flash.style.background = color;
+  flash.style.opacity = '1';
+  requestAnimationFrame(() => requestAnimationFrame(() => (flash.style.opacity = '0')));
 }
 
-function promptFor(b: Building, me: MoverState): string {
-  const t = findTarget(b, me, floorItems);
+const SOUND_TEXT = {
+  kick: (w: string) => `BANG! Someone is kicking a door on ${w}.`,
+  doorBreak: (w: string) => `CRASH! A door gave way on ${w}.`,
+  gunshot: (w: string) => `Gunshot on ${w}!`,
+  punch: () => 'You hear a scuffle nearby.',
+};
+
+function onEvent(e: GameEvent): void {
+  switch (e.t) {
+    case 'message':
+      say(e.text);
+      return;
+    case 'sound':
+      say(SOUND_TEXT[e.sound](floorName(e.room)));
+      return;
+    case 'searched':
+      if (e.found.length === 0 && e.furnitureId >= 0) searchedEmpty.add(e.furnitureId);
+      return;
+    case 'shot':
+      scene?.addTracer(e.from, e.to);
+      return;
+    case 'hurt':
+      flashScreen('rgba(200,0,0,0.45)');
+      return;
+    case 'hitConfirm':
+      crosshair.classList.add('hit');
+      setTimeout(() => crosshair.classList.remove('hit'), 150);
+      return;
+    case 'died':
+      say(e.by ? 'You were killed. Your things are in a bag where you fell.' : 'You died.');
+      return;
+    case 'killed':
+      say('Kill! Their things dropped in a bag.');
+      return;
+    case 'respawned':
+      say('Back in the game.');
+      return;
+  }
+}
+
+/** Weapons you can switch to: fists, then carried weapons in pickup order. */
+function weaponSlots(): (Item | null)[] {
+  return [null, ...inventory.filter((i) => weaponOfItem(i.kind))];
+}
+
+function heldKind(): WeaponKind {
+  const item = inventory.find((i) => i.id === me.equipped);
+  return (item && weaponOfItem(item.kind)) || 'fists';
+}
+
+function equipSlot(n: number): void {
+  const slots = weaponSlots();
+  if (n < slots.length) socket.send({ t: 'action', kind: 'equip', itemId: slots[n]?.id ?? null });
+}
+
+function promptFor(b: Building, mover: MoverState): string {
+  const t = findTarget(b, mover, floorItems, { bags });
   const hasKey = inventory.some((i) => i.kind === 'key');
   if (!t) return '';
+  if (t.kind === 'bag') return '[E] search the dropped bag';
   if (t.kind === 'floorItem') {
     const it = floorItems.find((f) => f.id === t.itemId);
     return it ? `[E] pick up ${ITEMS[it.kind].name}` : '';
@@ -348,64 +426,95 @@ function frame(now: number): void {
   for (const p of input.poll(dt / 1000)) {
     if (p === 'use') socket.send({ t: 'action', kind: 'use' });
     if (p === 'useKey') socket.send({ t: 'action', kind: 'useKey' });
+    if (p.startsWith('slot')) equipSlot(Number(p.slice(4)) - 1);
+    if (p === 'nextWeapon') {
+      const slots = weaponSlots();
+      const i = slots.findIndex((x) => (x?.id ?? null) === me.equipped);
+      equipSlot((i + 1) % slots.length);
+    }
     if (p === 'map') map?.toggle();
   }
   acc += dt;
   const cmds: InputCommand[] = [];
   const playing = debug.phase === 'playing';
+  // The server tick that opponents are drawn at, for lag-compensated shots.
+  const renderTime = now / 1000 - (clockOffset ?? 0) - TUNING.net.interpolationDelayMs / 1000;
+  const viewTick = renderTime * TUNING.net.tickHz;
+  localCooldown -= dt / 1000;
   while (acc >= STEP_MS) {
     acc -= STEP_MS;
     if (!playing || !predictor) continue;
     const a = input.actions;
-    const cmd = {
+    const cmd: InputCommand = {
       seq: ++seq,
       moveX: a.moveX,
       moveZ: a.moveZ,
       yaw: a.yaw,
       pitch: 0,
       buttons: a.buttons,
+      ...(a.buttons & BUTTON.fire ? { viewTick } : {}),
     };
+    if (a.buttons & BUTTON.fire && localCooldown <= 0 && !me.dead) {
+      localCooldown = WEAPONS[heldKind()].cooldown;
+      scene?.recoilKick();
+    }
     predictor.apply(cmd);
     cmds.push(cmd);
   }
   if (cmds.length) socket.send({ t: 'input', cmds });
 
-  const me = predictor!.state;
+  const mover = predictor!.state;
   const decay = Math.exp(-dt / 100);
   correction = { x: correction.x * decay, y: correction.y * decay, z: correction.z * decay };
   const eye = {
-    x: me.pos.x + correction.x,
-    y: me.pos.y + correction.y,
-    z: me.pos.z + correction.z,
+    x: mover.pos.x + correction.x,
+    y: mover.pos.y + correction.y,
+    z: mover.pos.z + correction.z,
   };
   if (hint && input.pointerLocked) {
     hint.remove();
     hint = null;
   }
   const b = building!;
-  const room = roomAt(me.pos);
+  const room = roomAt(mover.pos);
   if (room >= 0 && room !== ROOF_INDEX) map?.visited.add(room);
   debug.room = room;
-  debug.self = me;
+  debug.self = mover;
   debug.pending = predictor!.pendingCount;
   debug.visited = [...(map?.visited ?? [])];
   const lag = socket.lagMs ? ` (+${socket.lagMs * 2} sim)` : '';
-  hud.textContent = `${roomLabel(b, room)}  ping ${ping}ms${lag}\n${inventoryLine()}`;
+  const held = heldKind();
+  const heldItem = inventory.find((i) => i.id === me.equipped);
+  const ammo = heldItem?.uses !== undefined ? ` (${heldItem.uses})` : '';
+  hud.textContent =
+    `${roomLabel(b, room)}  ping ${ping}ms${lag}\n` +
+    `HP ${me.hp}   ${WEAPONS[held].name}${ammo}   [1-5/Q switch]\n${inventoryLine()}`;
   const label = busy
     ? `${busy.kind === 'kick' ? 'Kicking' : busy.kind === 'safe' ? 'Cracking the safe' : 'Searching'}… ${Math.round(busy.progress * 100)}%`
-    : promptFor(b, { ...me, yaw: input.actions.yaw });
+    : promptFor(b, { ...mover, yaw: input.actions.yaw });
   if (prompt.textContent !== label) prompt.textContent = label;
   prompt.style.setProperty('--progress', busy ? String(busy.progress) : '0');
   prompt.classList.toggle('busy', !!busy);
-  if (map?.open) map.draw(me.pos, input.actions.yaw, room);
+  if (map?.open) map.draw(mover.pos, input.actions.yaw, room);
 
   // Opponents, drawn slightly in the past between two snapshots.
-  const renderTime = now / 1000 - (clockOffset ?? 0) - TUNING.net.interpolationDelayMs / 1000;
   const others: EntityState[] = [];
   for (const [id, r] of remote) {
     const at = r.buf.sample(renderTime);
-    if (at) others.push({ id, avatar: r.avatar, pos: at.pos, yaw: at.yaw });
+    if (at)
+      others.push({
+        id,
+        avatar: r.avatar,
+        pos: at.pos,
+        yaw: at.yaw,
+        dead: r.dead,
+        weapon: r.weapon,
+      });
   }
+  scene?.setBags(bags);
+  scene?.setViewModel(heldKind());
+  deathPanel.hidden = !me.dead;
+  if (me.dead) deathPanel.textContent = `You are dead. Respawning in ${Math.ceil(me.respawnIn)}…`;
   scene?.setVisibleRooms(visibleRooms(b, room));
   scene?.setFloorItems(floorItems);
   scene?.setOthers(others, 1);
