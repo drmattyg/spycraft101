@@ -28,7 +28,10 @@ export interface PlayerLink {
 }
 
 interface MatchPlayer {
-  link: PlayerLink;
+  id: string;
+  /** Null while the player is disconnected and may still rejoin. */
+  link: PlayerLink | null;
+  dropTimer: ReturnType<typeof setTimeout> | null;
   avatar: AvatarId;
   ready: boolean;
   state: MoverState;
@@ -62,7 +65,9 @@ export class Match {
   add(link: PlayerLink, avatar: AvatarId): boolean {
     if (this.isFull || this.phase !== 'lobby') return false;
     this.players.set(link.id, {
+      id: link.id,
       link,
+      dropTimer: null,
       avatar,
       ready: false,
       state: newMover({ x: 0, y: 0, z: 0 }, 0),
@@ -74,7 +79,10 @@ export class Match {
   }
 
   remove(id: string): void {
-    if (!this.players.delete(id)) return;
+    const p = this.players.get(id);
+    if (!p) return;
+    if (p.dropTimer) clearTimeout(p.dropTimer);
+    this.players.delete(id);
     if (this.players.size === 0) {
       this.close();
       return;
@@ -101,9 +109,42 @@ export class Match {
     }
   }
 
+  /**
+   * Connection lost. In the lobby the player leaves; mid-match their spy stays
+   * where it is and they have a grace period to rejoin.
+   */
+  disconnect(id: string): void {
+    const p = this.players.get(id);
+    if (!p) return;
+    if (this.phase !== 'playing') {
+      this.remove(id);
+      return;
+    }
+    p.link = null;
+    p.inputs = [];
+    p.dropTimer = setTimeout(() => this.remove(id), TUNING.net.reconnectGraceMs);
+  }
+
+  /** Reattaches a returning player and resends the match start with their current state. */
+  reconnect(id: string, link: PlayerLink): boolean {
+    const p = this.players.get(id);
+    if (!p || this.phase !== 'playing') return false;
+    if (p.dropTimer) clearTimeout(p.dropTimer);
+    p.dropTimer = null;
+    p.link = link;
+    link.send({ t: 'matchStart', seed: this.seed, you: { id, state: p.state }, ackSeq: p.ackSeq });
+    return true;
+  }
+
+  isDisconnected(id: string): boolean {
+    const p = this.players.get(id);
+    return !!p && p.link === null;
+  }
+
   close(): void {
     if (this.phase === 'closed') return;
     this.phase = 'closed';
+    for (const p of this.players.values()) if (p.dropTimer) clearTimeout(p.dropTimer);
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     this.onClose();
@@ -156,7 +197,12 @@ export class Match {
       const yaw = Math.atan2(-(c.x - spawn.x), -(c.z - spawn.z));
       p.state = newMover(spawn, yaw);
       i++;
-      p.link.send({ t: 'matchStart', seed: this.seed, you: { id: p.link.id, state: p.state } });
+      p.link?.send({
+        t: 'matchStart',
+        seed: this.seed,
+        you: { id: p.id, state: p.state },
+        ackSeq: 0,
+      });
     }
     this.timer = setInterval(() => this.step(), 1000 / TUNING.net.tickHz);
   }
@@ -181,7 +227,7 @@ export class Match {
 
   private sendSnapshots(): void {
     for (const p of this.players.values()) {
-      p.link.send({
+      p.link?.send({
         t: 'snapshot',
         tick: this.tick,
         ackSeq: p.ackSeq,
@@ -193,14 +239,30 @@ export class Match {
   }
 
   /**
-   * Hidden-information filter. Only send opponents this player can see.
-   * For now everyone is visible; phase 1.2 adds the room/door rule.
+   * Hidden-information filter: rooms the viewer can see into. Their own room,
+   * rooms through an open door, and rooms joined by a ladder hatch.
    */
+  private roomsSeenFrom(room: number): Set<number> {
+    const out = new Set([room]);
+    const b = this.building;
+    if (!b) return out;
+    for (const d of doorsOfRoom(b, room)) {
+      if (this.doorOpen[d.id]) out.add(d.a === room ? d.b : d.a);
+    }
+    for (const l of b.ladders) {
+      if (l.from === room) out.add(l.to);
+      if (l.to === room) out.add(l.from);
+    }
+    return out;
+  }
+
+  /** Opponents the viewer can see. Anyone else is never sent. */
   private visibleTo(viewer: MatchPlayer): EntityState[] {
+    const seen = this.roomsSeenFrom(roomAt(viewer.state.pos));
     const out: EntityState[] = [];
     for (const p of this.players.values()) {
-      if (p === viewer) continue;
-      out.push({ id: p.link.id, avatar: p.avatar, pos: p.state.pos, yaw: p.state.yaw });
+      if (p === viewer || !seen.has(roomAt(p.state.pos))) continue;
+      out.push({ id: p.id, avatar: p.avatar, pos: p.state.pos, yaw: p.state.yaw });
     }
     return out;
   }
@@ -220,11 +282,11 @@ export class Match {
       code: this.code,
       solo: this.solo,
       players: [...this.players.values()].map((p) => ({
-        id: p.link.id,
+        id: p.id,
         avatar: p.avatar,
         ready: p.ready,
       })),
     };
-    for (const p of this.players.values()) p.link.send(msg);
+    for (const p of this.players.values()) p.link?.send(msg);
   }
 }

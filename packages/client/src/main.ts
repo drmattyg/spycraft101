@@ -1,10 +1,16 @@
 import {
+  InterpolationBuffer,
   PROTOCOL_VERSION,
+  Predictor,
   ROOF_INDEX,
   TUNING,
+  buildingCollision,
   findDoorInReach,
   generateBuilding,
   roomAt,
+  setDoorSolid,
+  type AvatarId,
+  type BoxCollisionWorld,
   type Building,
   type EntityState,
   type InputCommand,
@@ -24,10 +30,13 @@ const hud = document.getElementById('hud') as HTMLElement;
 
 /** Read-only state for debugging and the browser smoke test. */
 interface DebugState {
-  phase: 'connecting' | 'start' | 'lobby' | 'playing' | 'disconnected';
+  phase: 'connecting' | 'start' | 'lobby' | 'playing' | 'reconnecting' | 'disconnected';
   playerId: string;
   code: string;
   self: MoverState | null;
+  server: MoverState | null;
+  pending: number;
+  lastCorrection: number;
   room: number;
   visited: number[];
   others: EntityState[];
@@ -38,6 +47,9 @@ const debug: DebugState = {
   playerId: '',
   code: '',
   self: null,
+  server: null,
+  pending: 0,
+  lastCorrection: 0,
   room: -1,
   visited: [],
   others: [],
@@ -54,23 +66,50 @@ let showError: (m: string) => void = () => {};
 
 const presetCode = new URLSearchParams(location.search).get('m')?.toUpperCase() ?? '';
 
-socket.onOpen(() => socket.send({ t: 'hello', protocol: PROTOCOL_VERSION }));
-socket.onClose(() => {
-  debug.phase = 'disconnected';
-  ui.replaceChildren(
-    Object.assign(document.createElement('div'), {
-      className: 'panel',
-      textContent: 'Disconnected from server. Reload to play again.',
-    }),
-  );
+const TOKEN_KEY = 'spycraft.token';
+let reconnectDeadline = 0;
+
+socket.onOpen(() => {
+  const token = sessionStorage.getItem(TOKEN_KEY) ?? undefined;
+  socket.send({ t: 'hello', protocol: PROTOCOL_VERSION, ...(token ? { token } : {}) });
 });
 
+function showPanel(text: string): void {
+  ui.replaceChildren(
+    Object.assign(document.createElement('div'), { className: 'panel', textContent: text }),
+  );
+}
+
+socket.onClose(() => {
+  if (debug.phase === 'playing' || debug.phase === 'reconnecting') {
+    if (debug.phase === 'playing')
+      reconnectDeadline = performance.now() + TUNING.net.reconnectGraceMs;
+    debug.phase = 'reconnecting';
+    if (performance.now() < reconnectDeadline) {
+      showPanel('Connection lost. Reconnecting…');
+      setTimeout(() => socket.connect(), 2000);
+      return;
+    }
+  }
+  debug.phase = 'disconnected';
+  showPanel('Disconnected from server. Reload to play again.');
+});
+
+let stamped = false;
 socket.onMessage((msg) => {
   switch (msg.t) {
     case 'welcome':
       debug.playerId = msg.playerId;
+      sessionStorage.setItem(TOKEN_KEY, msg.token);
+      if (!stamped) document.body.append(buildStamp(msg.build));
+      stamped = true;
+      if (msg.resumed) return; // matchStart follows
+      if (debug.phase === 'reconnecting') {
+        debug.phase = 'disconnected';
+        showPanel('The match is over or no longer exists. Reload to play again.');
+        return;
+      }
       debug.phase = 'start';
-      document.body.append(buildStamp(msg.build));
       showError = startScreen(ui, presetCode, {
         onCreate: (avatar, solo) => socket.send({ t: 'createMatch', avatar, solo }),
         onJoin: (code, avatar) => socket.send({ t: 'joinMatch', code, avatar }),
@@ -82,11 +121,11 @@ socket.onMessage((msg) => {
     case 'lobbyState':
       debug.phase = 'lobby';
       debug.code = msg.code;
-      history.replaceState(null, '', msg.solo ? '/' : `/?m=${msg.code}`);
+      history.replaceState(null, '', msg.solo ? location.pathname : `?m=${msg.code}${lagParam()}`);
       waitingRoom(ui, msg, debug.playerId, () => socket.send({ t: 'ready' }));
       return;
     case 'matchStart':
-      startMatch(msg.seed, msg.you.state);
+      startMatch(msg.seed, msg.you.state, msg.ackSeq);
       return;
     case 'snapshot':
       onSnapshot(msg);
@@ -97,10 +136,18 @@ socket.onMessage((msg) => {
   }
 });
 
+function lagParam(): string {
+  return socket.lagMs ? `&lag=${socket.lagMs}` : '';
+}
+
 // ---- Playing ----
-let self: Vec3 = { x: 0, y: 0, z: 0 };
-let server: MoverState | null = null;
-let others: EntityState[] = [];
+let predictor: Predictor | null = null;
+let collision: BoxCollisionWorld | null = null;
+/** Visual offset left over from corrections, decayed to zero so snaps are smoothed. */
+let correction: Vec3 = { x: 0, y: 0, z: 0 };
+const remote = new Map<string, { avatar: AvatarId; buf: InterpolationBuffer }>();
+/** Estimated (local seconds - server seconds). */
+let clockOffset: number | null = null;
 const doorOpen: boolean[] = [];
 let seq = 0;
 let acc = 0;
@@ -109,13 +156,23 @@ let ping = 0;
 let hint: HTMLElement | null = null;
 const STEP_MS = 1000 / TUNING.net.moveStepHz;
 
-function startMatch(seed: number, state: MoverState): void {
+function startMatch(seed: number, state: MoverState, ackSeq: number): void {
+  const resuming = building?.seed === seed && scene !== null;
   debug.phase = 'playing';
   ui.replaceChildren();
-  building = generateBuilding(seed);
+  seq = Math.max(seq, ackSeq);
   input.actions.yaw = state.yaw;
-  server = state;
-  self = { ...state.pos };
+  remote.clear();
+  clockOffset = null;
+  if (resuming) {
+    collision = buildingCollision(building!);
+    doorOpen.length = 0;
+    predictor = new Predictor(state, { collision, ladders: building!.ladders });
+    return;
+  }
+  building = generateBuilding(seed);
+  collision = buildingCollision(building);
+  predictor = new Predictor(state, { collision, ladders: building.ladders });
   try {
     scene = new GameScene(canvas);
     scene.buildBuilding(building);
@@ -138,17 +195,43 @@ function startMatch(seed: number, state: MoverState): void {
 }
 
 function onSnapshot(s: SnapshotMsg): void {
-  // No client prediction yet (phase 1.2): ease toward the server's position.
-  server = s.you;
-  others = s.others;
+  if (!predictor || !building || !collision) return;
   for (const d of s.doors) {
     if (doorOpen[d.id] !== d.open) {
       doorOpen[d.id] = d.open;
+      setDoorSolid(collision, building.doors[d.id]!, d.open);
       scene?.setDoorOpen(d.id, d.open);
     }
   }
-  debug.self = s.you;
+  const before = predictor.state.pos;
+  const after = predictor.reconcile(s.you, s.ackSeq).pos;
+  correction = {
+    x: correction.x + before.x - after.x,
+    y: correction.y + before.y - after.y,
+    z: correction.z + before.z - after.z,
+  };
+  // Big jumps (respawn, teleport, rejoin) snap instead of sliding.
+  if (Math.hypot(correction.x, correction.y, correction.z) > 2) correction = { x: 0, y: 0, z: 0 };
+
+  const serverTime = s.tick / TUNING.net.tickHz;
+  const sample = performance.now() / 1000 - serverTime;
+  // Track the fastest delivery seen, drifting slowly so a lag spike doesn't stick.
+  clockOffset = clockOffset === null ? sample : Math.min(sample, clockOffset + 0.002);
+  const seen = new Set<string>();
+  for (const e of s.others) {
+    seen.add(e.id);
+    let r = remote.get(e.id);
+    if (!r) {
+      r = { avatar: e.avatar, buf: new InterpolationBuffer() };
+      remote.set(e.id, r);
+    }
+    r.buf.push(serverTime, e.pos, e.yaw);
+  }
+  for (const id of remote.keys()) if (!seen.has(id)) remote.delete(id);
+
+  debug.server = s.you;
   debug.others = s.others;
+  debug.lastCorrection = predictor.lastCorrection;
 }
 
 setInterval(() => {
@@ -186,42 +269,58 @@ function frame(now: number): void {
   }
   acc += dt;
   const cmds: InputCommand[] = [];
+  const playing = debug.phase === 'playing';
   while (acc >= STEP_MS) {
     acc -= STEP_MS;
+    if (!playing || !predictor) continue;
     const a = input.actions;
-    cmds.push({
+    const cmd = {
       seq: ++seq,
       moveX: a.moveX,
       moveZ: a.moveZ,
       yaw: a.yaw,
       pitch: 0,
       buttons: a.buttons,
-    });
+    };
+    predictor.apply(cmd);
+    cmds.push(cmd);
   }
   if (cmds.length) socket.send({ t: 'input', cmds });
 
-  const target = server?.pos ?? self;
-  const k = 1 - Math.exp(-dt / 50);
-  self = {
-    x: self.x + (target.x - self.x) * k,
-    y: self.y + (target.y - self.y) * k,
-    z: self.z + (target.z - self.z) * k,
+  const me = predictor!.state;
+  const decay = Math.exp(-dt / 100);
+  correction = { x: correction.x * decay, y: correction.y * decay, z: correction.z * decay };
+  const eye = {
+    x: me.pos.x + correction.x,
+    y: me.pos.y + correction.y,
+    z: me.pos.z + correction.z,
   };
   if (hint && input.pointerLocked) {
     hint.remove();
     hint = null;
   }
   const b = building!;
-  const room = roomAt(target);
+  const room = roomAt(me.pos);
   if (room >= 0 && room !== ROOF_INDEX) map?.visited.add(room);
   debug.room = room;
+  debug.self = me;
+  debug.pending = predictor!.pendingCount;
   debug.visited = [...(map?.visited ?? [])];
-  const door = server ? findDoorInReach(b, { ...server, yaw: input.actions.yaw }) : null;
+  const door = findDoorInReach(b, { ...me, yaw: input.actions.yaw });
   const prompt = door ? `  [E] ${doorOpen[door.id] ? 'close' : 'open'} door` : '';
-  hud.textContent = `${roomLabel(b, room)}  ping ${ping}ms${prompt}`;
-  if (map?.open) map.draw(target, input.actions.yaw, room);
+  const lag = socket.lagMs ? ` (+${socket.lagMs * 2} sim)` : '';
+  hud.textContent = `${roomLabel(b, room)}  ping ${ping}ms${lag}${prompt}`;
+  if (map?.open) map.draw(me.pos, input.actions.yaw, room);
+
+  // Opponents, drawn slightly in the past between two snapshots.
+  const renderTime = now / 1000 - (clockOffset ?? 0) - TUNING.net.interpolationDelayMs / 1000;
+  const others: EntityState[] = [];
+  for (const [id, r] of remote) {
+    const at = r.buf.sample(renderTime);
+    if (at) others.push({ id, avatar: r.avatar, pos: at.pos, yaw: at.yaw });
+  }
   scene?.setVisibleRooms(visibleRooms(b, room));
-  scene?.setOthers(others, k);
-  scene?.render(self, input.actions.yaw);
-  if (debug.phase === 'playing') requestAnimationFrame(frame);
+  scene?.setOthers(others, 1);
+  scene?.render(eye, input.actions.yaw);
+  requestAnimationFrame(frame);
 }

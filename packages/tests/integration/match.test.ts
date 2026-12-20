@@ -32,10 +32,9 @@ describe('two bots over a real server', () => {
     expect(startA.you.state.pos).not.toEqual(startB.you.state.pos);
     const building = generateBuilding(startA.seed);
 
-    // Each sees the other.
-    const firstB = await b.waitFor('snapshot', (s) => s.others.length === 1);
-    expect(firstB.others[0]!.id).toBe(a.playerId);
-    expect(firstB.others[0]!.avatar).toBe('walther');
+    // They start in opposite corners of the building, so neither is told where the other is.
+    const firstB = await b.waitFor('snapshot');
+    expect(firstB.others).toEqual([]);
 
     // A walks up to a door of the spawn room, opens it, and walks into the next room.
     const home = roomAt(startA.you.state.pos);
@@ -63,9 +62,8 @@ describe('two bots over a real server', () => {
     await a.walkTo(c.x - inward.x * 1.5, c.z - inward.z * 1.5);
     expect(roomAt(a.state!.pos)).toBe(other);
 
-    // B's view of A ends up where the server put A.
-    const finalA = a.state!.pos;
-    await b.waitFor('snapshot', (s) => Math.abs((s.others[0]?.pos.x ?? -1) - finalA.x) < 0.05);
+    // B, far away, still has never been sent A's position.
+    expect(b.messages.some((m) => m.t === 'snapshot' && m.others.length > 0)).toBe(false);
 
     a.close();
     b.close();
@@ -94,6 +92,42 @@ describe('two bots over a real server', () => {
     await a.waitFor('matchStart');
     const snap = await a.waitFor('snapshot');
     expect(snap.others).toEqual([]);
+    a.close();
+  });
+
+  it('lets a dropped player rejoin their match with the same spy', async () => {
+    const a = new Bot(url);
+    await a.connect();
+    a.send({ t: 'createMatch', avatar: 'ginger', solo: true });
+    await a.waitFor('lobbyState');
+    a.send({ t: 'ready' });
+    await a.waitFor('matchStart');
+    await a.waitFor('snapshot');
+    await a.move(30, { moveZ: 1 });
+    await a.waitFor('snapshot', (s) => s.ackSeq === a.lastSeq);
+    const where = a.state!.pos;
+    a.close();
+
+    const again = new Bot(url);
+    await again.connect(a.token);
+    expect(again.messages.find((m) => m.t === 'welcome')).toMatchObject({
+      resumed: true,
+      playerId: a.playerId,
+    });
+    const start = await again.waitFor('matchStart');
+    expect(start.you.state.pos).toEqual(where);
+    expect(start.ackSeq).toBe(a.lastSeq);
+    again.seqBase = start.ackSeq;
+    await again.move(8, { moveZ: -1 });
+    await again.waitFor('snapshot', (s) => s.ackSeq === again.lastSeq);
+    expect(again.state!.pos).not.toEqual(where);
+    again.close();
+  });
+
+  it('does not resume with an unknown token', async () => {
+    const a = new Bot(url);
+    await a.connect('not-a-real-token');
+    expect(a.messages.find((m) => m.t === 'welcome')).toMatchObject({ resumed: false });
     a.close();
   });
 

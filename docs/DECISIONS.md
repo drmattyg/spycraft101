@@ -19,3 +19,8 @@ Small choices made by build agents without asking Matt. One line each: date, cho
 - 2026-12-20: Phase 1.1: each room owns half of every shared wall and slab, so rooms can be shown or hidden independently. Drawn: your room, rooms through open doors, and rooms joined by a ladder.
 - 2026-12-20: Phase 1.1: spawns are the centres of the two opposite ground-floor corner rooms, facing a door. Furniture sits in wall slots either side of each wall's centre, so doorways stay clear.
 - 2026-12-20: Phase 1.1: arrow keys left/right turn, for playing without pointer lock.
+- 2026-12-20: Phase 1.2: ladder hatches count as open for the visibility filter (plan updated), matching what the client draws.
+- 2026-12-20: Phase 1.2: prediction and interpolation are pure classes in `shared/src/net` so they are unit-tested headless. Corrections are smoothed over ~100 ms; jumps over 2 m snap.
+- 2026-12-20: Phase 1.2: remote players are drawn 100 ms behind the newest snapshot, timed from the server tick, with the clock offset taken from the fastest delivery seen.
+- 2026-12-20: Phase 1.2: rejoin uses a session token kept in sessionStorage (per tab, survives reload), valid for 60 s after a drop. The match keeps running; the absent spy just stands there. A server restart (deploy) still ends matches.
+- 2026-12-20: Phase 1.2: `?lag=N` in the page URL adds N ms each way on that client, for feeling latency locally and in the smoke test.
