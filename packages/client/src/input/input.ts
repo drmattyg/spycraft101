@@ -19,6 +19,7 @@ export type Press =
   | 'scanner'
   | 'craft'
   | 'cancel'
+  | 'help'
   | 'slot1'
   | 'slot2'
   | 'slot3'
@@ -27,12 +28,46 @@ export type Press =
 
 const MOUSE_SENSITIVITY = 0.0025;
 const KEY_TURN_SPEED = 2.5; // rad/s for Q/E-less arrow turning
+const STICK_TURN_SPEED = 3.2; // rad/s at full right-stick deflection
+const STICK_DEADZONE = 0.2;
+
+/**
+ * Standard-mapping gamepad buttons (a Switch Pro controller over Bluetooth
+ * reports this layout in Chrome). Index -> press, or a held button.
+ */
+const PAD_PRESSES: Partial<Record<number, Press>> = {
+  1: 'use', // right face (Switch A)
+  2: 'useKey', // left face (Switch Y)
+  3: 'nextWeapon', // top face (Switch X)
+  4: 'placeTrap', // L
+  5: 'scanner', // R
+  8: 'map', // minus
+  9: 'craft', // plus
+  12: 'slot1', // d-pad up: weapon 1, or recipe 1 in the crafting panel
+  15: 'slot2', // d-pad right
+  13: 'slot3', // d-pad down
+  14: 'slot4', // d-pad left
+  10: 'cancel', // left stick click
+  16: 'help', // home
+};
+const PAD_JUMP = 0; // bottom face (Switch B)
+const PAD_FIRE = [7, 6]; // ZR, ZL
+
+function deadzone(v: number): number {
+  return Math.abs(v) < STICK_DEADZONE
+    ? 0
+    : (v - Math.sign(v) * STICK_DEADZONE) / (1 - STICK_DEADZONE);
+}
 
 export class InputController {
   readonly actions: Actions = { moveX: 0, moveZ: 0, yaw: 0, buttons: 0 };
   private keys = new Set<string>();
   private mouseFire = false;
   private presses: Press[] = [];
+  private kb = { moveX: 0, moveZ: 0, buttons: 0 };
+  private padWas: boolean[] = [];
+  /** Name of the last controller that sent input, for the HUD. */
+  gamepad: string | null = null;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     window.addEventListener('keydown', (e) => {
@@ -46,6 +81,7 @@ export class InputController {
         if (e.code === 'KeyG') this.presses.push('scanner');
         if (e.code === 'Tab') this.presses.push('craft');
         if (e.code === 'KeyX' || e.code === 'Escape') this.presses.push('cancel');
+        if (e.code === 'KeyH') this.presses.push('help');
         const digit = /^Digit([1-5])$/.exec(e.code);
         if (digit) this.presses.push(`slot${digit[1]}` as Press);
       }
@@ -87,22 +123,67 @@ export class InputController {
     return document.pointerLockElement === this.canvas;
   }
 
-  /** Call once per frame. Applies keyboard turning and returns presses since the last call. */
+  /** Call once per frame. Applies turning, reads the gamepad, returns presses since the last call. */
   poll(dtSeconds: number): Press[] {
     const k = (c: string) => (this.keys.has(c) ? 1 : 0);
-    const turn = k('ArrowLeft') - k('ArrowRight');
-    if (turn) this.actions.yaw = wrapAngle(this.actions.yaw + turn * KEY_TURN_SPEED * dtSeconds);
+    let turn = (k('ArrowLeft') - k('ArrowRight')) * KEY_TURN_SPEED;
+    let { moveX, moveZ, buttons } = this.kb;
+    const pad = this.readPad();
+    if (pad) {
+      const lx = deadzone(pad.axes[0] ?? 0);
+      const ly = deadzone(pad.axes[1] ?? 0);
+      const rx = deadzone(pad.axes[2] ?? 0);
+      if (lx || ly) {
+        moveX = lx;
+        moveZ = -ly;
+      }
+      turn -= rx * STICK_TURN_SPEED;
+      const down = (i: number) => {
+        const b = pad.buttons[i];
+        return !!b && (b.pressed || b.value > 0.5);
+      };
+      if (down(PAD_JUMP)) buttons |= BUTTON.jump;
+      if (PAD_FIRE.some(down)) buttons |= BUTTON.fire;
+      for (const [i, press] of Object.entries(PAD_PRESSES)) {
+        const n = Number(i);
+        const now = down(n);
+        if (now && !this.padWas[n] && press) this.presses.push(press);
+        this.padWas[n] = now;
+      }
+    }
+    this.actions.moveX = moveX;
+    this.actions.moveZ = moveZ;
+    this.actions.buttons = buttons;
+    if (turn) this.actions.yaw = wrapAngle(this.actions.yaw + turn * dtSeconds);
     const p = this.presses;
     this.presses = [];
     return p;
   }
 
+  /** The first connected controller, if any. */
+  private readPad(): Gamepad | null {
+    const pads = navigator.getGamepads?.() ?? [];
+    for (const p of pads) {
+      if (p?.connected) {
+        this.gamepad = p.id;
+        return p;
+      }
+    }
+    this.gamepad = null;
+    return null;
+  }
+
   private update(): void {
     const k = (c: string) => (this.keys.has(c) ? 1 : 0);
-    this.actions.moveX = k('KeyD') - k('KeyA');
-    this.actions.moveZ = k('KeyW') + k('ArrowUp') - k('KeyS') - k('ArrowDown');
     // Ctrl also fires, for trackpads and for tests without pointer lock.
     const fire = this.mouseFire || this.keys.has('ControlLeft') || this.keys.has('KeyJ');
-    this.actions.buttons = (this.keys.has('Space') ? BUTTON.jump : 0) | (fire ? BUTTON.fire : 0);
+    this.kb = {
+      moveX: k('KeyD') - k('KeyA'),
+      moveZ: k('KeyW') + k('ArrowUp') - k('KeyS') - k('ArrowDown'),
+      buttons: (this.keys.has('Space') ? BUTTON.jump : 0) | (fire ? BUTTON.fire : 0),
+    };
+    this.actions.moveX = this.kb.moveX;
+    this.actions.moveZ = this.kb.moveZ;
+    this.actions.buttons = this.kb.buttons;
   }
 }
