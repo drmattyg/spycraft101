@@ -5,6 +5,7 @@ Read `docs/PLAN.md` first. It is the source of truth for scope, architecture and
 ## How to work
 
 - Build one phase of the plan per pull request. Do not start a later phase early.
+- Matt chose auto-merge: once CI is green on your PR, enable auto-merge (squash). He reviews by playing the deployed build, so never merge with a failing or skipped check.
 - Matt is reviewing from a phone, often hours later. Work autonomously. Make small, reversible choices yourself and record each in `docs/DECISIONS.md` (one line: date, choice, why). Ask Matt only when a choice changes how the game plays or costs money.
 - If you need to deviate from the plan, update `docs/PLAN.md` in the same PR and say so in the PR description.
 - Every PR description says what changed, what to try on the playtest URL, and includes screenshots from the browser smoke test.

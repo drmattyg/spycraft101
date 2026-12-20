@@ -6,4 +6,5 @@ Nothing is built yet. Start with:
 
 - [docs/PLAN.md](docs/PLAN.md): architecture and milestones
 - [docs/HOSTING.md](docs/HOSTING.md): cloud hosting walkthrough
+- [docs/CONTENT.md](docs/CONTENT.md): characters and mcguffins
 - [CLAUDE.md](CLAUDE.md): working rules for build agents

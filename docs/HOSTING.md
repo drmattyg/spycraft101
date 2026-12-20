@@ -1,12 +1,14 @@
 # Hosting Spycraft 101: a first cloud deployment
 
-Goal: one URL you can open on your phone that always runs the latest merged build.
+Goal: one URL you can open on any laptop or phone that always runs the latest merged build.
 
 ## The idea in one paragraph
 
 The game is a single Node program. It does two jobs on one port: it hands the game's web page to the browser, and it keeps a live WebSocket connection to each player to run matches. "Hosting" means paying (or not) someone to run that program on a computer that is always on the internet, give it a public HTTPS address, and restart it with new code whenever `main` changes on GitHub.
 
 ## Why Render, free tier
+
+Render is an independent hosting company, not a Claude or Anthropic product.
 
 | | Render free | What you give up |
 |---|---|---|
@@ -25,7 +27,7 @@ When the wake-up delay gets annoying, switching the same service to the smallest
 1. Go to render.com and sign up with your GitHub account.
 2. When asked, give Render access to the `drmattyg/spycraft101` repository only.
 3. Choose **New**, then **Blueprint**, and pick the repo. Render reads `render.yaml` from the repo, which already says how to build and start the game. Tap **Apply**.
-4. Wait for the first deploy to finish. Render shows a URL like `https://spycraft101.onrender.com`. Open it on your phone. That is the playtest link, and it never changes.
+4. Wait for the first deploy to finish. Render shows a URL like `https://spycraft101.onrender.com`. Open it in a browser. That is the playtest link, and it never changes.
 5. Send the URL to the project chat so it can be recorded.
 
 This only works after M0 is merged, because that is when `render.yaml` and a runnable server exist.
@@ -46,4 +48,5 @@ This only works after M0 is merged, because that is when `render.yaml` and a run
 - **HTTPS and WSS:** Render provides the certificate. The game connects to the same address it was loaded from, so there is nothing to configure.
 - **Region:** pick the one closest to you and your friends when creating the service. Distance adds latency, which you feel in a shooter.
 - **Environment variables:** settings passed to the program from outside the code. The only one needed at first is `PORT`, which Render sets itself.
+- **Controller:** a Switch Pro Controller or Joy-Cons pair to a laptop over Bluetooth like any other device (hold the sync button, then pick it in Bluetooth settings). The game reads it through the browser. Chrome has the most reliable controller support.
 - **Later topics, when relevant:** a custom domain, a paid instance, a second "staging" service for trying changes before friends see them, and running closer to players in several regions.

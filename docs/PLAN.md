@@ -1,22 +1,28 @@
 # Spycraft 101: Architecture and Milestone Plan
 
-Status: draft for Matt's review, 2026-12-20. Written to be handed to a build agent (Opus 5.5, medium effort) that works autonomously, one phase per pull request.
+Status: decisions confirmed by Matt 2026-12-20. Written to be handed to a build agent (Opus 5.5, medium effort) that works autonomously, one phase per pull request.
 
-Related docs: [HOSTING.md](HOSTING.md) (cloud setup walkthrough), [../CLAUDE.md](../CLAUDE.md) (working rules for the build agent).
+Related docs: [HOSTING.md](HOSTING.md) (cloud setup walkthrough), [CONTENT.md](CONTENT.md) (characters and mcguffins), [../CLAUDE.md](../CLAUDE.md) (working rules for the build agent).
 
-## 1. Decisions waiting on Matt
+## 1. Decisions
 
-Everything below is built on these working assumptions. None blocks M0. Items 1 to 3 should be confirmed before M1 phase 3.
+Confirmed by Matt on 2026-12-20:
 
-| # | Assumption | If rejected |
-|---|---|---|
-| 1 | **Map view** is three 3x3 floor grids side by side, showing only rooms you have visited. | Only the map UI changes. |
-| 2 | **Locked doors can be bashed open** in M1: slow (about 6 s), loud (opponent hears it building-wide), so nobody can be trapped before lockpicking exists. | World generator must guarantee every room is reachable with the keys available, which is a real solver. |
-| 3 | **One contested set of 4 mcguffins** in the building, as in the C64 original. To escape you must end up holding all 4, so you eventually have to take some from your opponent. | If each player has their own 4, combat becomes optional and item spawning changes. |
-| 4 | **Hosting on Render's free tier** to start (see HOSTING.md). Needs Matt to create one account. | Fly.io or Railway work the same way; only the deploy config changes. |
-| 5 | **Merge policy:** the build agent opens one PR per phase; Matt merges from the GitHub mobile app after trying the build. Merging to `main` redeploys the playtest URL. | Alternative: allow auto-merge when CI is green, and Matt reviews by playing. Faster, less control. |
-| 6 | **Basic touch controls ship in M1**, not later, because Matt playtests from a phone or iPad. | Without them M1 needs a keyboard. |
-| 7 | **Keys have 3 uses** and can lock or unlock. | Tunable constant. |
+| # | Decision |
+|---|---|
+| 1 | **Map view** is three 3x3 floor grids side by side, showing only rooms you have visited. |
+| 2 | **Locked doors can be kicked open.** Each kick has a chance to succeed, so it may take a few. Kicks are loud. A kicked-open door is destroyed for the rest of the match. |
+| 3 | **One shared set of 4 mcguffins.** You must hold all 4 to escape. A killed player's items, mcguffins included, stay in the room where they died, inside a container. |
+| 4 | **Hosting on Render's free tier** (see HOSTING.md). Render is an independent hosting company, not a Claude product. Matt creates one account after M0. |
+| 5 | **Auto-merge.** The build agent opens one PR per phase and it merges automatically when CI is green. Matt reviews by playing the deployed build. |
+| 6 | **Playtesting is on a laptop.** Keyboard and mouse first, plus gamepad support so a Switch controller paired over Bluetooth works. Touch controls wait for the iPhone milestone. |
+| 7 | **Keys have 3 uses** and can lock or unlock. |
+
+Still open:
+
+- Matt's full gun and trap list, needed before M2 planning.
+
+Matt's character and mcguffin lists are in [CONTENT.md](CONTENT.md), with the 4 mcguffins and 2 avatars chosen for M1.
 
 ## 2. Game summary
 
@@ -52,17 +58,17 @@ Goal: two browsers connect to a hosted URL and see each other move as boxes in o
 |---|---|---|
 | 1.1 World | Seeded 3x3x3 generator, rooms, doors, ladders, roof. Movement, jump, collision. Furniture as boxes. Map view. | You can walk the whole building and the map fills in. |
 | 1.2 Netcode | Client prediction, opponent interpolation, visibility filtering, reconnect. | Two players move smoothly at 150 ms simulated latency. |
-| 1.3 Items | Inventory, searching furniture, pickups, keys, locked doors, door bash. | You can find a key and lock your opponent out; they can bash through. |
+| 1.3 Items | Inventory, searching furniture, pickups, keys, locked doors, door kicking. | You can find a key and lock your opponent out; they can kick the door down. |
 | 1.4 Combat | Handgun, revolver, shotgun, fists, lead pipe. HP, death, loot container, respawn. | A full fight and respawn loop works. |
 | 1.5 Traps | Crafting screen, placing and arming, string + revolver door trap, spring snap under rug, scanner, arming audio cue. | You can kill your opponent with each trap. |
 | 1.6 Win loop | Mcguffins, helicopter, optional timer, end screen, rematch. | A match can be won and restarted. |
-| 1.7 Playtest polish | Touch controls, HUD, placeholder sounds, balance pass, solo practice. | Matt and a friend can play a full match on phones. |
+| 1.7 Playtest polish | Gamepad support, HUD, placeholder sounds, balance pass, solo practice. | Matt and a friend can play a full match on laptops, with keyboard and mouse or a controller. |
 
-Not in M1: lockpicking, disarming, status effects beyond the snap trap's snare, real art, TV video.
+Not in M1: lockpicking, disarming, status effects beyond the snap trap's snare, touch controls, real art, TV video.
 
 ### M2: More traps
 
-- Lockpick minigame (rotating rings, difficulty scales with lock level). Becomes the fast, quiet alternative to bashing. Wall safes start requiring it.
+- Lockpick minigame (rotating rings, difficulty scales with lock level). Becomes the quiet alternative to kicking, and leaves the door intact. Wall safes start requiring it.
 - Snippers (3 uses) and trap disarming, reusing the minigame. Disarm can be attempted where no trap exists and can set the trap off.
 - Status effects in full: stun, burning (damage over time), shocked.
 - Fire extinguisher in about 30% of rooms, puts out burning.
@@ -77,7 +83,7 @@ Not in M1: lockpicking, disarming, status effects beyond the snap trap's snare, 
 
 ### M4 and later (not planned in detail)
 
-Art pass and avatars, sound and music, TVs playing lo-fi video, richer room layouts, iPhone polish (installable web app, then a native wrapper if released), accounts or friend lists if wanted.
+Art pass and avatars, sound and music, TVs playing lo-fi video, richer room layouts, iPhone version (touch controls, installable web app, then a native wrapper if released), accounts or friend lists if wanted.
 
 **Input needed before M2:** Matt's full gun and trap list. The systems in section 6 are designed so new entries are data, but anything that needs new physics should be known before M2 planning.
 
@@ -139,9 +145,9 @@ Tooling: Vite for the client, `tsx` or a plain `tsc` build for the server, Vites
 
 - Grid of 27 rooms addressed `(x, y, floor)`. Room interior about 8 x 8 m, 4 m high (tunable).
 - Generator takes a seed and produces a room graph: build a random spanning tree over all 27 rooms so everything is connected, then add extra doors at random. Vertical links (ladders through a floor hatch) exist in only 3 or 4 rooms per floor boundary, to make it maze-like. One top-floor room has the roof ladder. The roof holds the helicopter.
-- Doors sit in the wall between horizontally adjacent rooms. State: open or closed, locked or unlocked, optional trap anchor.
+- Doors sit in the wall between horizontally adjacent rooms. State: open, closed or destroyed, locked or unlocked, optional trap anchor. A destroyed door is a permanent open doorway: it cannot be closed, locked or trapped.
 - Furniture per room is a random subset of: chest of drawers, TV, rug, wall painting (hides a wall safe), outlet. Each is a hiding spot and a trap anchor. Fire extinguisher flag is generated from M1 but unused until M2.
-- Item spawning: mcguffins go in 4 different rooms, never on the spawn floor of either player. Guns, ammo, keys, trap components and the scanner are scattered in hiding spots and on floors, weighted by a table in `tuning.ts`.
+- Item spawning: the 4 mcguffins for the match (CONTENT.md) go in 4 different rooms, never on the spawn floor of either player. Guns, ammo, keys, trap components and the scanner are scattered in hiding spots and on floors, weighted by a table in `tuning.ts`.
 - Players spawn in opposite corners of the ground floor.
 
 ### 6.2 Movement and collision
@@ -167,7 +173,7 @@ Message sketch (exact shapes live in `shared/protocol`):
 
 | Direction | Messages |
 |---|---|
-| Client to server | `hello`, `createMatch`, `joinMatch`, `ready`, `input` (seq, move axes, yaw, buttons), `action` (use, search, take, drop, equip, craft, placeTrap, bash, useKey, useScanner), `ping` |
+| Client to server | `hello`, `createMatch`, `joinMatch`, `ready`, `input` (seq, move axes, yaw, buttons), `action` (use, search, take, drop, equip, craft, placeTrap, kickDoor, useKey, useScanner), `ping` |
 | Server to client | `welcome`, `lobbyState`, `matchStart` (seed-derived static world, your spawn), `snapshot` (tick, acked input seq, your state, visible entities, changed room state), `events` (sounds, hits, deaths, pickups), `matchEnd`, `pong` |
 
 ### 6.4 Items and inventory
@@ -175,7 +181,7 @@ Message sketch (exact shapes live in `shared/protocol`):
 - Inventory: one equipped weapon, a small number of weapon slots, and a bag for keys, components, crafted traps, scanner and mcguffins. Fists are always available.
 - Interact key targets whatever is under the crosshair within reach. Searching furniture takes about 1 s and reveals its contents to you only.
 - Keys: 3 uses, lock or unlock a door you are facing.
-- Bash: hold interact on a locked door for about 6 s. Loud. Leaves the door unlocked and open.
+- Kick: interact with a locked door to kick it, about 1 s per kick. Each kick has a chance to break the door (start at 35%, in `tuning.ts`), rolled on the server with the seeded RNG. Every kick is loud and heard building-wide. Success destroys the door. A trap anchored on the door triggers when it breaks.
 - Wall safe: in M1 it simply takes longer to open (3 s). In M2 it needs the lockpick minigame.
 - Death container: a duffel bag entity in the room where you died, holding everything you carried, lootable by either player.
 
@@ -223,10 +229,10 @@ Rules: traps fire once and are consumed. Owners are not immune to their own trap
 
 - Retro look: render to a low internal resolution (about 480 lines) and upscale with nearest-neighbour filtering, flat or vertex colours, unfiltered low-res textures, distance fog. This is also what keeps phones fast.
 - Only the current room and rooms visible through open doors are drawn.
-- Target 60 fps on a recent iPhone in Safari.
+- Target 60 fps on a laptop with integrated graphics now, and on a recent iPhone in Safari later. Do not add anything that rules the phone out.
 - UI is plain HTML over the canvas: HUD (HP, ammo, mcguffin count, timer), inventory, crafting, map, lobby, end screen.
-- Map (assumption 1): three 3x3 grids labelled by floor, visited rooms filled in, known doors and ladders drawn, your position marked. The opponent is never shown.
-- Input: WASD, mouse look (pointer lock), space to jump, click to fire, E to interact, Tab for inventory and crafting, M for map, number keys for weapons. Touch: left thumb stick to move, drag on the right half to turn, buttons for fire, interact, jump, craft and map.
+- Map: three 3x3 grids labelled by floor, visited rooms filled in, known doors and ladders drawn, your position marked. The opponent is never shown.
+- Input: WASD, mouse look (pointer lock), space to jump, click to fire, E to interact, Tab for inventory and crafting, M for map, number keys for weapons. Gamepad (browser Gamepad API, standard mapping): left stick to move, right stick to turn, triggers and face buttons for fire, interact, jump, craft and map. All input devices feed one action layer, so touch controls (left thumb stick, drag to turn, on-screen buttons) can be added in the iPhone milestone without touching game code.
 - Audio: Web Audio with simple distance falloff and synthesized placeholder sounds in M1.
 - TVs: an animated static texture in M1. Later, low-resolution muted video textures that play only in the room you are in. If the game is ever released, clips must be original parodies or public domain, not real commercials.
 - Avatars: two in M1 as simple low-poly placeholders. Later avatars evoke classic spy archetypes in style without using real character names or likenesses.
@@ -245,7 +251,7 @@ Room is left for Matt's gun and trap list in three ways:
 
 - **Unit tests** (Vitest) on `shared`: generator connectivity for many seeds, movement and collision, weapon damage, trap triggers, win rules. The sim is deterministic given a seed and inputs.
 - **Integration tests:** start a real server in-process, connect two scripted bot clients over WebSocket, play a scripted match to the end (find items, fight, set a trap, collect mcguffins, escape), with artificial latency.
-- **Browser smoke test** (Playwright, headless Chromium): load the client, create and join a match in two pages, move, and save screenshots. The agent attaches screenshots to each PR so Matt can see progress on his phone before opening the build. If headless WebGL is unavailable in CI, the test falls back to checking the lobby and network flow only.
+- **Browser smoke test** (Playwright, headless Chromium): load the client, create and join a match in two pages, move, and save screenshots. The agent attaches screenshots to each PR so Matt can see progress from his phone. If headless WebGL is unavailable in CI, the test falls back to checking the lobby and network flow only.
 - **CI** (GitHub Actions) on every PR: typecheck, lint, unit, integration, build, smoke.
 - The server exposes `/healthz` and a build stamp (commit hash) shown in the lobby, so Matt can tell which build he is playing.
 
@@ -253,6 +259,6 @@ Room is left for Matt's gun and trap list in three ways:
 
 Start each milestone or phase in its own thread with a prompt like:
 
-> Build phase 1.3 of docs/PLAN.md in drmattyg/spycraft101. Follow CLAUDE.md. Open one PR, attach screenshots, keep CI green, and tell me what to try on the playtest URL when it is ready.
+> Build phase 1.3 of docs/PLAN.md in drmattyg/spycraft101. Follow CLAUDE.md. Open one PR, attach screenshots, turn on auto-merge, and tell me what to try on the playtest URL once it has deployed.
 
 Rules for the build agent are in CLAUDE.md. The short version: follow this plan, make small reversible choices yourself and log them in docs/DECISIONS.md, and ask Matt only when a choice changes how the game plays.
