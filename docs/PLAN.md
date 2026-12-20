@@ -8,15 +8,15 @@ Related docs: [HOSTING.md](HOSTING.md) (cloud setup walkthrough), [CONTENT.md](C
 
 Confirmed by Matt on 2026-12-20:
 
-| # | Decision |
-|---|---|
-| 1 | **Map view** is three 3x3 floor grids side by side, showing only rooms you have visited. |
-| 2 | **Locked doors can be kicked open.** Each kick has a chance to succeed, so it may take a few. Kicks are loud. A kicked-open door is destroyed for the rest of the match. |
-| 3 | **One shared set of 4 mcguffins.** You must hold all 4 to escape. A killed player's items, mcguffins included, stay in the room where they died, inside a container. |
-| 4 | **Hosting on Render's free tier** (see HOSTING.md). Render is an independent hosting company, not a Claude product. Matt creates one account after M0. |
-| 5 | **Auto-merge.** The build agent opens one PR per phase and it merges automatically when CI is green. Matt reviews by playing the deployed build. |
-| 6 | **Playtesting is on a laptop.** Keyboard and mouse first, plus gamepad support so a Switch controller paired over Bluetooth works. Touch controls wait for the iPhone milestone. |
-| 7 | **Keys have 3 uses** and can lock or unlock. |
+| #   | Decision                                                                                                                                                                         |
+| --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1   | **Map view** is three 3x3 floor grids side by side, showing only rooms you have visited.                                                                                         |
+| 2   | **Locked doors can be kicked open.** Each kick has a chance to succeed, so it may take a few. Kicks are loud. A kicked-open door is destroyed for the rest of the match.         |
+| 3   | **One shared set of 4 mcguffins.** You must hold all 4 to escape. A killed player's items, mcguffins included, stay in the room where they died, inside a container.             |
+| 4   | **Hosting on Render's free tier** (see HOSTING.md). Render is an independent hosting company, not a Claude product. Matt creates one account after M0.                           |
+| 5   | **Auto-merge.** The build agent opens one PR per phase and it merges automatically when CI is green. Matt reviews by playing the deployed build.                                 |
+| 6   | **Playtesting is on a laptop.** Keyboard and mouse first, plus gamepad support so a Switch controller paired over Bluetooth works. Touch controls wait for the iPhone milestone. |
+| 7   | **Keys have 3 uses** and can lock or unlock.                                                                                                                                     |
 
 Still open:
 
@@ -54,15 +54,15 @@ Goal: two browsers connect to a hosted URL and see each other move as boxes in o
 
 ### M1: Simple playable
 
-| Phase | Scope | Done when |
-|---|---|---|
-| 1.1 World | Seeded 3x3x3 generator, rooms, doors, ladders, roof. Movement, jump, collision. Furniture as boxes. Map view. | You can walk the whole building and the map fills in. |
-| 1.2 Netcode | Client prediction, opponent interpolation, visibility filtering, reconnect. | Two players move smoothly at 150 ms simulated latency. |
-| 1.3 Items | Inventory, searching furniture, pickups, keys, locked doors, door kicking. | You can find a key and lock your opponent out; they can kick the door down. |
-| 1.4 Combat | Handgun, revolver, shotgun, fists, lead pipe. HP, death, loot container, respawn. | A full fight and respawn loop works. |
-| 1.5 Traps | Crafting screen, placing and arming, string + revolver door trap, spring snap under rug, scanner, arming audio cue. | You can kill your opponent with each trap. |
-| 1.6 Win loop | Mcguffins, helicopter, optional timer, end screen, rematch. | A match can be won and restarted. |
-| 1.7 Playtest polish | Gamepad support, HUD, placeholder sounds, balance pass, solo practice. | Matt and a friend can play a full match on laptops, with keyboard and mouse or a controller. |
+| Phase               | Scope                                                                                                               | Done when                                                                                    |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| 1.1 World           | Seeded 3x3x3 generator, rooms, doors, ladders, roof. Movement, jump, collision. Furniture as boxes. Map view.       | You can walk the whole building and the map fills in.                                        |
+| 1.2 Netcode         | Client prediction, opponent interpolation, visibility filtering, reconnect.                                         | Two players move smoothly at 150 ms simulated latency.                                       |
+| 1.3 Items           | Inventory, searching furniture, pickups, keys, locked doors, door kicking.                                          | You can find a key and lock your opponent out; they can kick the door down.                  |
+| 1.4 Combat          | Handgun, revolver, shotgun, fists, lead pipe. HP, death, loot container, respawn.                                   | A full fight and respawn loop works.                                                         |
+| 1.5 Traps           | Crafting screen, placing and arming, string + revolver door trap, spring snap under rug, scanner, arming audio cue. | You can kill your opponent with each trap.                                                   |
+| 1.6 Win loop        | Mcguffins, helicopter, optional timer, end screen, rematch.                                                         | A match can be won and restarted.                                                            |
+| 1.7 Playtest polish | Gamepad support, HUD, placeholder sounds, balance pass, solo practice.                                              | Matt and a friend can play a full match on laptops, with keyboard and mouse or a controller. |
 
 Not in M1: lockpicking, disarming, status effects beyond the snap trap's snare, touch controls, real art, TV video.
 
@@ -171,9 +171,9 @@ Tooling: Vite for the client, `tsx` or a plain `tsc` build for the server, Vites
 
 Message sketch (exact shapes live in `shared/protocol`):
 
-| Direction | Messages |
-|---|---|
-| Client to server | `hello`, `createMatch`, `joinMatch`, `ready`, `input` (seq, move axes, yaw, buttons), `action` (use, search, take, drop, equip, craft, placeTrap, kickDoor, useKey, useScanner), `ping` |
+| Direction        | Messages                                                                                                                                                                                                                          |
+| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Client to server | `hello`, `createMatch`, `joinMatch`, `ready`, `input` (seq, move axes, yaw, buttons), `action` (use, search, take, drop, equip, craft, placeTrap, kickDoor, useKey, useScanner), `ping`                                           |
 | Server to client | `welcome`, `lobbyState`, `matchStart` (seed-derived static world, your spawn), `snapshot` (tick, acked input seq, your state, visible entities, changed room state), `events` (sounds, hits, deaths, pickups), `matchEnd`, `pong` |
 
 ### 6.4 Items and inventory
@@ -189,13 +189,13 @@ Message sketch (exact shapes live in `shared/protocol`):
 
 All numbers are starting points in `tuning.ts`.
 
-| Weapon | Type | Damage | Notes |
-|---|---|---|---|
-| Fists | melee | 8 | fast |
-| Lead pipe | melee | 20 | medium |
-| Handgun | hitscan | 12 | 12 rounds, fast |
-| Revolver | hitscan | 35 | 6 rounds, slow. Also a trap component. |
-| Shotgun | hitscan pellets | 8 x 9 | wide spread, damage falls off with range |
+| Weapon    | Type            | Damage | Notes                                    |
+| --------- | --------------- | ------ | ---------------------------------------- |
+| Fists     | melee           | 8      | fast                                     |
+| Lead pipe | melee           | 20     | medium                                   |
+| Handgun   | hitscan         | 12     | 12 rounds, fast                          |
+| Revolver  | hitscan         | 35     | 6 rounds, slow. Also a trap component.   |
+| Shotgun   | hitscan pellets | 8 x 9  | wide spread, damage falls off with range |
 
 - Weapon definitions are data: fire mode (melee arc, hitscan, projectile), damage, rate, spread, ammo, effects applied on hit.
 - A projectile entity type exists in the sim from M1 even though no M1 gun uses it, so the RPG, darts and drone in later milestones are additions, not rewrites.

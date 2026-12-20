@@ -1,0 +1,123 @@
+import { AVATAR_IDS, AVATARS, type AvatarId, type LobbyStateMsg } from '@spycraft/shared';
+
+function el<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  props: Partial<HTMLElementTagNameMap[K]> = {},
+  ...children: (Node | string)[]
+): HTMLElementTagNameMap[K] {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...children);
+  return e;
+}
+
+export interface StartScreenHandlers {
+  onCreate(avatar: AvatarId, solo: boolean): void;
+  onJoin(code: string, avatar: AvatarId): void;
+}
+
+/** Title screen: pick an avatar, then create, practise solo, or join by code. */
+export function startScreen(
+  root: HTMLElement,
+  presetCode: string,
+  h: StartScreenHandlers,
+): (err: string) => void {
+  let avatar: AvatarId = 'walther';
+  const avatarButtons = AVATAR_IDS.map((id) => {
+    const b = el('button', { textContent: AVATARS[id].name, id: `avatar-${id}` });
+    b.addEventListener('click', () => {
+      avatar = id;
+      for (const x of avatarButtons) x.classList.toggle('selected', x === b);
+    });
+    return b;
+  });
+  avatarButtons[0]?.classList.add('selected');
+
+  const code = el('input', {
+    id: 'join-code',
+    placeholder: 'CODE',
+    maxLength: 4,
+    value: presetCode,
+  });
+  const join = el('button', { id: 'join', textContent: 'Join' });
+  const create = el('button', { id: 'create', textContent: 'Create match' });
+  const solo = el('button', { id: 'solo', textContent: 'Solo practice' });
+  const error = el('div', { className: 'error', id: 'error' });
+
+  join.addEventListener('click', () => {
+    if (code.value.trim()) h.onJoin(code.value.trim().toUpperCase(), avatar);
+  });
+  code.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') join.click();
+  });
+  create.addEventListener('click', () => h.onCreate(avatar, false));
+  solo.addEventListener('click', () => h.onCreate(avatar, true));
+
+  root.replaceChildren(
+    el(
+      'div',
+      { className: 'panel' },
+      el('h1', { textContent: 'SPYCRAFT 101' }),
+      el('p', { className: 'sub', textContent: 'Choose your spy' }),
+      el('div', { className: 'row' }, ...avatarButtons),
+      presetCode
+        ? el('div', { className: 'row' }, code, join)
+        : el('div', { className: 'row' }, create, solo),
+      presetCode
+        ? el('div', { className: 'row' }, create, solo)
+        : el('div', { className: 'row' }, code, join),
+      error,
+    ),
+  );
+  return (msg) => {
+    error.textContent = msg;
+  };
+}
+
+/** Waiting room: shows the code and share link, players, and a ready button. */
+export function waitingRoom(
+  root: HTMLElement,
+  state: LobbyStateMsg,
+  myId: string,
+  onReady: () => void,
+): void {
+  const link = `${location.origin}/?m=${state.code}`;
+  const me = state.players.find((p) => p.id === myId);
+  const ready = el('button', {
+    id: 'ready',
+    textContent: me?.ready ? 'Waiting…' : 'Ready',
+    disabled: !!me?.ready,
+  });
+  ready.addEventListener('click', onReady);
+  const copy = el('button', { textContent: 'Copy link' });
+  copy.addEventListener('click', () => {
+    void navigator.clipboard?.writeText(link).then(() => (copy.textContent = 'Copied'));
+  });
+  const players = el(
+    'ul',
+    { className: 'players' },
+    ...state.players.map((p) =>
+      el(
+        'li',
+        {},
+        `${AVATARS[p.avatar].name}${p.id === myId ? ' (you)' : ''}: ${p.ready ? 'ready' : 'not ready'}`,
+      ),
+    ),
+  );
+  const need = state.solo ? '' : state.players.length < 2 ? 'Waiting for an opponent to join…' : '';
+  root.replaceChildren(
+    el(
+      'div',
+      { className: 'panel' },
+      el('p', { className: 'sub', textContent: state.solo ? 'Solo practice' : 'Match code' }),
+      el('div', { className: 'code', id: 'match-code', textContent: state.code }),
+      state.solo ? '' : el('div', { className: 'row' }, el('span', { textContent: link }), copy),
+      players,
+      el('p', { className: 'sub', textContent: need }),
+      ready,
+    ),
+  );
+}
+
+export function buildStamp(build: string): HTMLElement {
+  return el('div', { className: 'build', id: 'build', textContent: `build ${build}` });
+}

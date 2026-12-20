@@ -1,0 +1,57 @@
+import { isAvatarId } from '../content/avatars.ts';
+import { TUNING } from '../content/tuning.ts';
+import { sanitizeInput, type InputCommand } from '../sim/movement.ts';
+import type { ClientMessage, ServerMessage } from './messages.ts';
+
+/**
+ * JSON for now. Everything goes through these functions so a binary format
+ * can replace it later without touching callers.
+ */
+export function encode(msg: ClientMessage | ServerMessage): string {
+  return JSON.stringify(msg);
+}
+
+export function decodeServerMessage(data: string): ServerMessage {
+  return JSON.parse(data) as ServerMessage;
+}
+
+function isObj(v: unknown): v is Record<string, unknown> {
+  return typeof v === 'object' && v !== null && !Array.isArray(v);
+}
+
+/** Parses and validates untrusted client data. Returns null for anything malformed. */
+export function decodeClientMessage(data: string): ClientMessage | null {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(data);
+  } catch {
+    return null;
+  }
+  if (!isObj(raw)) return null;
+  switch (raw.t) {
+    case 'hello':
+      return typeof raw.protocol === 'number' ? { t: 'hello', protocol: raw.protocol } : null;
+    case 'createMatch':
+      return isAvatarId(raw.avatar)
+        ? { t: 'createMatch', avatar: raw.avatar, solo: raw.solo === true }
+        : null;
+    case 'joinMatch':
+      return typeof raw.code === 'string' && isAvatarId(raw.avatar)
+        ? { t: 'joinMatch', code: raw.code.toUpperCase().slice(0, 8), avatar: raw.avatar }
+        : null;
+    case 'ready':
+      return { t: 'ready' };
+    case 'input': {
+      if (!Array.isArray(raw.cmds)) return null;
+      const cmds: InputCommand[] = raw.cmds
+        .slice(-TUNING.net.maxQueuedInputs)
+        .filter(isObj)
+        .map((c) => sanitizeInput(c as Partial<InputCommand>));
+      return { t: 'input', cmds };
+    }
+    case 'ping':
+      return typeof raw.clientTime === 'number' ? { t: 'ping', clientTime: raw.clientTime } : null;
+    default:
+      return null;
+  }
+}

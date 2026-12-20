@@ -10,15 +10,15 @@ The game is a single Node program. It does two jobs on one port: it hands the ga
 
 Render is an independent hosting company, not a Claude or Anthropic product.
 
-| | Render free | What you give up |
-|---|---|---|
-| Cost | $0 | |
-| Setup | Sign in with GitHub, pick the repo | |
-| Deploys | Automatic on every merge to `main` | |
-| WebSockets | Supported | |
-| Sleep | Stops after 15 minutes with no traffic | First visit after a nap takes about a minute to wake. An active match keeps it awake. |
-| Hours | 750 instance hours per month | Plenty for one service |
-| Storage | None that persists | Fine. Matches live in memory. |
+|            | Render free                            | What you give up                                                                      |
+| ---------- | -------------------------------------- | ------------------------------------------------------------------------------------- |
+| Cost       | $0                                     |                                                                                       |
+| Setup      | Sign in with GitHub, pick the repo     |                                                                                       |
+| Deploys    | Automatic on every merge to `main`     |                                                                                       |
+| WebSockets | Supported                              |                                                                                       |
+| Sleep      | Stops after 15 minutes with no traffic | First visit after a nap takes about a minute to wake. An active match keeps it awake. |
+| Hours      | 750 instance hours per month           | Plenty for one service                                                                |
+| Storage    | None that persists                     | Fine. Matches live in memory.                                                         |
 
 When the wake-up delay gets annoying, switching the same service to the smallest paid instance (a few dollars a month, check the current price) removes it. Nothing in the code changes. Fly.io and Railway are equivalent alternatives if you ever want to compare.
 
@@ -39,7 +39,7 @@ This only works after M0 is merged, because that is when `render.yaml` and a run
 - **Build command:** `npm ci && npm run build`. Installs dependencies and compiles the client and server.
 - **Start command:** `npm start`. Runs the server, which listens on the port Render provides in the `PORT` environment variable.
 - **Health check:** `/healthz`. Render calls this to know the new version is up before sending players to it.
-- **Auto deploy:** on. Every merge to `main` builds and replaces the running version.
+- **Auto deploy:** on, after checks pass. Every merge to `main` that passes CI builds and replaces the running version.
 
 ## Things worth knowing as you learn
 
