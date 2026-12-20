@@ -11,6 +11,7 @@ import {
   type DoorInfo,
   type EntityState,
   type ItemKind,
+  type TrapState,
   type Vec3,
   type WeaponKind,
 } from '@spycraft/shared';
@@ -53,6 +54,7 @@ export class GameScene {
   private doors: DoorView[] = [];
   private floorItemMeshes = new Map<number, THREE.Mesh>();
   private bagMeshes = new Map<number, THREE.Mesh>();
+  private trapViews = new Map<number, THREE.Group>();
   private tracers: { line: THREE.Line; until: number }[] = [];
   private viewModel = new THREE.Group();
   private viewWeapon: WeaponKind | null = null;
@@ -116,6 +118,61 @@ export class GameScene {
     const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color }));
     this.scene.add(line);
     this.tracers.push({ line, until: performance.now() + 90 });
+  }
+
+  /** Traps you know about: yours, or ones your scanner revealed (theirs in red). */
+  setTraps(traps: TrapState[]): void {
+    const b = this.building;
+    if (!b) return;
+    const seen = new Set<number>();
+    for (const t of traps) {
+      seen.add(t.id);
+      if (this.trapViews.has(t.id)) continue;
+      const g = new THREE.Group();
+      const color = t.mine ? 0x40c0ff : 0xff3030;
+      const rug = t.furniture === null ? undefined : b.furniture[t.furniture];
+      if (rug) {
+        const c = {
+          x: (rug.box.min.x + rug.box.max.x) / 2,
+          z: (rug.box.min.z + rug.box.max.z) / 2,
+        };
+        const ring = new THREE.Mesh(new THREE.RingGeometry(0.25, 0.4, 16), this.mat(color, true));
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.set(c.x, rug.box.max.y + 0.02, c.z);
+        g.add(ring);
+      }
+      const mount = t.mount === null ? undefined : b.furniture[t.mount];
+      const door = t.door === null ? undefined : b.doors[t.door];
+      if (mount && door) {
+        const y = b.rooms[mount.room]!.bounds.min.y + TUNING.traps.gunHeight;
+        const from = new THREE.Vector3(
+          (mount.box.min.x + mount.box.max.x) / 2,
+          y,
+          (mount.box.min.z + mount.box.max.z) / 2,
+        );
+        const to = new THREE.Vector3(
+          (door.box.min.x + door.box.max.x) / 2,
+          y,
+          (door.box.min.z + door.box.max.z) / 2,
+        );
+        const gun = boxMesh(
+          { min: { x: -0.12, y: -0.08, z: -0.12 }, max: { x: 0.12, y: 0.08, z: 0.12 } },
+          this.mat(color, true),
+        );
+        gun.position.copy(from);
+        g.add(gun);
+        const geo = new THREE.BufferGeometry().setFromPoints([from, to]);
+        g.add(new THREE.Line(geo, new THREE.LineBasicMaterial({ color })));
+      }
+      this.scene.add(g);
+      this.trapViews.set(t.id, g);
+    }
+    for (const [id, g] of this.trapViews) {
+      if (!seen.has(id)) {
+        this.scene.remove(g);
+        this.trapViews.delete(id);
+      }
+    }
   }
 
   /** Dropped bags of dead players. */

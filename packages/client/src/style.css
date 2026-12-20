@@ -190,3 +190,46 @@ input {
   text-shadow: 2px 2px 0 #000;
   pointer-events: none;
 }
+#craft {
+  position: fixed;
+  right: 10px;
+  top: 10px;
+  width: 320px;
+  max-height: 90vh;
+  overflow-y: auto;
+  padding: 10px 12px;
+  background: rgba(10, 10, 16, 0.92);
+  border: 2px solid #c9a227;
+  font-size: 13px;
+}
+#craft h2,
+#craft h3 {
+  margin: 0 0 8px;
+  font-size: 15px;
+  color: #c9a227;
+}
+#craft h3 {
+  margin-top: 12px;
+  font-size: 13px;
+}
+#craft .recipe {
+  margin-bottom: 10px;
+  padding: 6px;
+  border: 1px solid #444;
+  opacity: 0.7;
+}
+#craft .recipe.ready {
+  border-color: #6fcf6f;
+  opacity: 1;
+}
+#craft .blurb {
+  font-style: italic;
+  color: #b8b4a8;
+}
+#craft .missing {
+  color: #ff8a7a;
+}
+#craft button {
+  display: block;
+  margin-top: 4px;
+}

@@ -7,7 +7,7 @@ let server: RunningServer;
 let url: string;
 
 beforeAll(async () => {
-  server = await startServer({ port: 0, build: 'test', allowFixedSeeds: true });
+  server = await startServer({ port: 0, build: 'test', testMode: true });
   url = `ws://localhost:${server.port}/ws`;
 });
 afterAll(() => server.close());
@@ -213,6 +213,100 @@ describe('two bots over a real server', () => {
       b.close();
     },
   );
+
+  it('crafts and places both traps; they stay hidden from the opponent and go off', async () => {
+    // Seeds where A's spawn room has a rug, an unlocked door and a piece of wall furniture.
+    let seed = 0;
+    for (;;) {
+      seed++;
+      const sim = new MatchSim(seed, seed);
+      const home = roomAt(sim.building.spawns[0]!);
+      const door = doorsOfRoom(sim.building, home)[0];
+      const fs = sim.building.furniture.filter((f) => f.room === home);
+      if (door && !sim.doors[door.id]!.locked && fs.some((f) => f.kind === 'rug')) {
+        if (fs.some((f) => f.kind !== 'rug')) break;
+      }
+    }
+    const a = new Bot(url);
+    const b = new Bot(url);
+    await Promise.all([a.connect(), b.connect()]);
+    a.send({ t: 'createMatch', avatar: 'walther', solo: false, seed, itemSeed: seed });
+    const lobby = await a.waitFor('lobbyState');
+    b.send({ t: 'joinMatch', code: lobby.code, avatar: 'ginger' });
+    await b.waitFor('lobbyState', (l) => l.players.length === 2);
+    a.send({ t: 'ready' });
+    b.send({ t: 'ready' });
+    const start = await a.waitFor('matchStart');
+    await a.waitFor('snapshot');
+    const building = generateBuilding(start.seed);
+    const home = roomAt(a.state!.pos);
+    const rb = building.rooms[home]!.bounds;
+    const rc = { x: (rb.min.x + rb.max.x) / 2, z: (rb.min.z + rb.max.z) / 2 };
+    const rug = building.furniture.find((f) => f.room === home && f.kind === 'rug')!;
+    const mount = building.furniture.find((f) => f.room === home && f.kind !== 'rug')!;
+    const door = doorsOfRoom(building, home)[0]!;
+    const centreOf = (box: { min: { x: number; z: number }; max: { x: number; z: number } }) => ({
+      x: (box.min.x + box.max.x) / 2,
+      z: (box.min.z + box.max.z) / 2,
+    });
+    const trapId = (kind: string) => a.snapshot!.inventory.find((i) => i.kind === kind)!.id;
+    const armed = (n: number) =>
+      a.waitFor('snapshot', (s) => s.busy === null && s.traps.length === n, 8000);
+
+    // Craft both traps from parts.
+    for (const kind of ['string', 'revolver', 'springSnap'] as const)
+      a.send({ t: 'debugGive', kind });
+    await a.waitFor('snapshot', (s) => s.inventory.length === 3);
+    a.send({ t: 'action', kind: 'craft', recipe: 'doorGun' });
+    a.send({ t: 'action', kind: 'craft', recipe: 'snap' });
+    await a.waitFor('snapshot', (s) =>
+      ['doorGunTrap', 'snapTrap'].every((k) => s.inventory.some((i) => i.kind === k)),
+    );
+
+    // Door gun: tie the string to the door, then mount the gun on furniture.
+    const dc = centreOf(door.box);
+    const inward =
+      door.along === 'x'
+        ? { x: 0, z: Math.sign(rc.z - dc.z) }
+        : { x: Math.sign(rc.x - dc.x), z: 0 };
+    await a.walkTo(dc.x + inward.x * 1.2, dc.z + inward.z * 1.2, 0.2);
+    await a.face(dc.x, dc.z);
+    a.send({ t: 'action', kind: 'placeTrap', itemId: trapId('doorGunTrap') });
+    await a.waitFor('snapshot', (s) => s.me.placing?.door === door.id);
+    const mc = centreOf(mount.box);
+    const fwd = { x: -Math.sin(mount.facing), z: -Math.cos(mount.facing) };
+    await a.walkTo(rc.x, rc.z, 0.5);
+    await a.walkTo(mc.x + fwd.x * 1.2, mc.z + fwd.z * 1.2, 0.2);
+    await a.face(mc.x, mc.z);
+    a.send({ t: 'action', kind: 'placeTrap', itemId: trapId('doorGunTrap') });
+    await armed(1);
+    // Snap trap under the rug (you can stand on it while arming).
+    const rugC = centreOf(rug.box);
+    await a.walkTo(rugC.x, rugC.z, 0.2);
+    a.send({ t: 'action', kind: 'placeTrap', itemId: trapId('snapTrap') });
+    await a.waitFor('snapshot', (s) => s.busy?.kind === 'arm');
+    await armed(2);
+
+    expect(a.snapshot!.traps.every((t) => t.mine)).toBe(true);
+    // The opponent is never told about them.
+    expect(b.messages.some((m) => m.t === 'snapshot' && m.traps.length > 0)).toBe(false);
+
+    // Opening the rigged door fires the gun.
+    await a.walkTo(rc.x, rc.z, 0.5);
+    await a.walkTo(dc.x + inward.x * 1.2, dc.z + inward.z * 1.2, 0.2);
+    await a.face(dc.x, dc.z);
+    a.send({ t: 'action', kind: 'use' });
+    await a.waitFor('snapshot', (s) =>
+      s.events.some((e) => e.t === 'message' && e.text.includes('door gun went off')),
+    );
+
+    // Stepping back onto the rug springs the snap trap, even on its owner.
+    await a.walkTo(rugC.x, rugC.z, 0.3);
+    const snapped = await a.waitFor('snapshot', (s) => s.me.snared > 0);
+    expect(snapped.traps).toEqual([]);
+    a.close();
+    b.close();
+  }, 60000);
 
   it('lets a dropped player rejoin their match with the same spy', async () => {
     const a = new Bot(url);

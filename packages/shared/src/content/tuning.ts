@@ -77,6 +77,16 @@ export const TUNING = {
     /** Seconds to reload from an ammo box. */
     reloadSeconds: 1.2,
   },
+  traps: {
+    /** Seconds holding still to arm a trap. */
+    armTime: 3,
+    /** Seconds a scanner reveals the traps in your room. */
+    scanSeconds: 10,
+    /** Height above the floor that a door gun fires at. */
+    gunHeight: 1.2,
+    /** Arming is heard within this many rooms. */
+    armingNoiseRooms: 1,
+  },
   player: {
     radius: 0.35,
     height: 1.7,

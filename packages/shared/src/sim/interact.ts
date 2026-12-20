@@ -17,6 +17,32 @@ export type Target =
   | { kind: 'floorItem'; itemId: number }
   | { kind: 'bag'; bagId: number };
 
+/**
+ * The best-aimed piece of furniture of the given kinds in your room, within reach.
+ * Standing on it (a rug) counts as aiming at it.
+ */
+export function findFurniture(
+  b: Building,
+  s: MoverState,
+  kinds: readonly string[] | 'any',
+): FurnitureInfo | null {
+  const room = roomAt(s.pos);
+  let best: FurnitureInfo | null = null;
+  let bestScore = -Infinity;
+  for (const f of b.furniture) {
+    if (f.room !== room || (kinds !== 'any' && !kinds.includes(f.kind))) continue;
+    const a = aimAt(s, f.box);
+    const onIt = a.dist === 0;
+    if (!onIt && (a.dist > TUNING.player.reach || !a.aimed)) continue;
+    const score = onIt ? 10 : a.facing * 2 - a.dist;
+    if (score > bestScore) {
+      best = f;
+      bestScore = score;
+    }
+  }
+  return best;
+}
+
 /** Horizontal distance from p to the box, and whether the box centre is within the aim cone. */
 function aimAt(s: MoverState, box: Aabb): { dist: number; aimed: boolean; facing: number } {
   const f = forwardOf(s.yaw);

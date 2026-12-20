@@ -1,10 +1,11 @@
 import type { AvatarId } from '../content/avatars.ts';
 import type { Item, ItemKind } from '../content/items.ts';
 import type { WeaponKind } from '../content/weapons.ts';
+import type { TrapKind } from '../content/traps.ts';
 import type { InputCommand, MoverState } from '../sim/movement.ts';
 import type { Vec3 } from '../util/math.ts';
 
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 
 // ---- Client to server ----
 
@@ -36,12 +37,20 @@ export interface InputMsg {
   cmds: InputCommand[];
 }
 /** Discrete requests. The server decides what they hit, from its own copy of your position and aim. */
-export type ActionKind = 'use' | 'useKey' | 'equip';
+export type ActionKind =
+  'use' | 'useKey' | 'equip' | 'craft' | 'placeTrap' | 'cancelPlacement' | 'useScanner';
 export interface ActionMsg {
   t: 'action';
   kind: ActionKind;
-  /** For equip: the weapon item to hold, or null for fists. */
+  /** For equip: the weapon item to hold, or null for fists. For placeTrap: the trap item. */
   itemId?: number | null;
+  /** For craft: the recipe id. */
+  recipe?: string;
+}
+/** Test servers only: puts an item in your bag. */
+export interface DebugGiveMsg {
+  t: 'debugGive';
+  kind: ItemKind;
 }
 export interface PingMsg {
   t: 'ping';
@@ -49,7 +58,14 @@ export interface PingMsg {
 }
 
 export type ClientMessage =
-  HelloMsg | CreateMatchMsg | JoinMatchMsg | ReadyMsg | InputMsg | ActionMsg | PingMsg;
+  | HelloMsg
+  | CreateMatchMsg
+  | JoinMatchMsg
+  | ReadyMsg
+  | InputMsg
+  | ActionMsg
+  | DebugGiveMsg
+  | PingMsg;
 
 // ---- Server to client ----
 
@@ -96,7 +112,7 @@ export interface FloorItemState {
   pos: Vec3;
 }
 
-export type SoundKind = 'kick' | 'doorBreak' | 'gunshot' | 'punch';
+export type SoundKind = 'kick' | 'doorBreak' | 'gunshot' | 'punch' | 'arming' | 'snap';
 
 export type GameEvent =
   | { t: 'message'; text: string }
@@ -128,9 +144,24 @@ export interface SelfStatus {
   respawnIn: number;
   /** Item id of the held weapon, null for fists. */
   equipped: number | null;
+  /** Seconds left stuck in a snare. */
+  snared: number;
+  /** Door chosen for a door gun, waiting for you to pick the furniture to mount it on. */
+  placing: { itemId: number; door: number } | null;
 }
 
-export type BusyKind = 'search' | 'safe' | 'kick';
+export type BusyKind = 'search' | 'safe' | 'kick' | 'arm';
+
+/** A trap you know about: your own, or one your scanner revealed. */
+export interface TrapState {
+  id: number;
+  kind: TrapKind;
+  door: number | null;
+  furniture: number | null;
+  /** Furniture the door gun is mounted on. */
+  mount: number | null;
+  mine: boolean;
+}
 export interface EntityState {
   id: string;
   avatar: AvatarId;
@@ -158,6 +189,7 @@ export interface SnapshotMsg {
   events: GameEvent[];
   me: SelfStatus;
   bags: BagState[];
+  traps: TrapState[];
 }
 export interface ErrorMsg {
   t: 'error';

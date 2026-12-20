@@ -28,10 +28,16 @@ Small choices made by build agents without asking Matt. One line each: date, cho
 - 2026-12-20: Phase 1.3: item placement and dice rolls use a second, secret seed that is never sent, because clients regenerate the building from the public seed.
 - 2026-12-20: Phase 1.3: searching takes everything in the container (bag of 12). Painting = wall safe, 3 s. Drawers and TV are 1 s searches. Rugs and outlets hide nothing (they are trap anchors later).
 - 2026-12-20: Phase 1.3: E on a locked door kicks it (1 s, 35% to smash, heard everywhere with the floor named). F locks or unlocks with a key. 5 keys per match; 10% of doors start locked, never a spawn room's.
-- 2026-12-20: Phase 1.3: `createMatch` accepts fixed seeds only when the server is started with `allowFixedSeeds` (tests).
+- 2026-12-20: Phase 1.3: `createMatch` accepts fixed seeds only when the server is started with `testMode` (tests).
 - 2026-12-20: Phase 1.4: fire is a button inside the 60 Hz input commands, so shots are ordered with movement. Each firing command carries the tick the client was drawing opponents at; the server rewinds targets up to 1 s to that tick.
 - 2026-12-20: Phase 1.4: aim is horizontal; rays fly at eye height and hit anyone whose standing cylinder they cross. Shotgun pellets spread in yaw only.
 - 2026-12-20: Phase 1.4: guns hold their rounds in the item's `uses` (handgun 12, revolver 6, shotgun 6). With the trigger held on an empty gun, an ammo box in your bag reloads it (1.2 s); no box means a click.
 - 2026-12-20: Phase 1.4: gunshots are heard within 2 rooms (grid steps, floors count), melee only in the same room. Kicks stay building-wide.
 - 2026-12-20: Phase 1.4: respawn picks a random room with nobody in it; the dead player's bag is searched like a container (1 s) and disappears when empty.
 - 2026-12-20: Phase 1.4: number keys pick weapons (1 = fists, then carried weapons in pickup order), Q or the mouse wheel cycles. J or left Ctrl also fires.
+- 2026-12-20: Phase 1.5: crafting is instant from the Tab panel (or number keys while it is open). Recipes: string + revolver = door gun; spring snap = snap trap. Crafting away an equipped revolver drops you to fists.
+- 2026-12-20: Phase 1.5: placing a trap takes 3 s of standing still and makes a faint "arming" noise heard one room away. Moving cancels it and you keep the trap.
+- 2026-12-20: Phase 1.5: door gun is two steps: T at a closed door ties the string, then T at furniture in that room mounts the gun. When the door opens or is kicked down it fires one revolver shot from the mount through the door centre and hits the first person in line, the owner included.
+- 2026-12-20: Phase 1.5: snap trap goes under a rug: 30 damage and 2 s stuck in place for whoever steps onto it, owner included. Jumping over it is safe. Setting it while standing on the rug doesn't trigger it.
+- 2026-12-20: Phase 1.5: scanner (G, 3 charges, 2 spawn) shows every trap in your room for 10 s. Your own traps are drawn blue, revealed ones red. 3 string and 3 spring snaps spawn per match.
+- 2026-12-20: Phase 1.5: test servers (`testMode`) accept a `debugGive` message so bots can be handed parts; real servers ignore it.

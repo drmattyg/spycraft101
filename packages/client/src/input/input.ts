@@ -11,7 +11,19 @@ export interface Actions {
 
 /** One-shot presses, consumed by the game loop. */
 export type Press =
-  'use' | 'useKey' | 'map' | 'nextWeapon' | 'slot1' | 'slot2' | 'slot3' | 'slot4' | 'slot5';
+  | 'use'
+  | 'useKey'
+  | 'map'
+  | 'nextWeapon'
+  | 'placeTrap'
+  | 'scanner'
+  | 'craft'
+  | 'cancel'
+  | 'slot1'
+  | 'slot2'
+  | 'slot3'
+  | 'slot4'
+  | 'slot5';
 
 const MOUSE_SENSITIVITY = 0.0025;
 const KEY_TURN_SPEED = 2.5; // rad/s for Q/E-less arrow turning
@@ -30,10 +42,14 @@ export class InputController {
         if (e.code === 'KeyM') this.presses.push('map');
         if (e.code === 'KeyF') this.presses.push('useKey');
         if (e.code === 'KeyQ') this.presses.push('nextWeapon');
+        if (e.code === 'KeyT') this.presses.push('placeTrap');
+        if (e.code === 'KeyG') this.presses.push('scanner');
+        if (e.code === 'Tab') this.presses.push('craft');
+        if (e.code === 'KeyX' || e.code === 'Escape') this.presses.push('cancel');
         const digit = /^Digit([1-5])$/.exec(e.code);
         if (digit) this.presses.push(`slot${digit[1]}` as Press);
       }
-      if (e.code === 'Space') e.preventDefault();
+      if (e.code === 'Space' || e.code === 'Tab') e.preventDefault();
       this.keys.add(e.code);
       this.update();
     });
