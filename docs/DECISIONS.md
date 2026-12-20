@@ -41,3 +41,8 @@ Small choices made by build agents without asking Matt. One line each: date, cho
 - 2026-12-20: Phase 1.5: snap trap goes under a rug: 30 damage and 2 s stuck in place for whoever steps onto it, owner included. Jumping over it is safe. Setting it while standing on the rug doesn't trigger it.
 - 2026-12-20: Phase 1.5: scanner (G, 3 charges, 2 spawn) shows every trap in your room for 10 s. Your own traps are drawn blue, revealed ones red. 3 string and 3 spring snaps spawn per match.
 - 2026-12-20: Phase 1.5: test servers (`testMode`) accept a `debugGive` message so bots can be handed parts; real servers ignore it.
+- 2026-12-20: Phase 1.6: the four mcguffins go in four different rooms on floors nobody spawns on (floors 2 and 3), inside a container in that room when there is one, else on the floor.
+- 2026-12-20: Phase 1.6: the helicopter hovers over a 3 m pad in the roof quadrant farthest from the roof hatch. Stepping onto the pad with all four mcguffins wins at once; without them the pilot says how many you have.
+- 2026-12-20: Phase 1.6: timer choices are off, 5, 10 or 15 minutes, picked on the title screen when creating. At zero, most mcguffins carried wins; a tie is a draw. Mcguffins in a dead player's bag count for nobody.
+- 2026-12-20: Phase 1.6: rematch needs both players to press it; it starts at once on a new random building with the same spies and timer.
+- 2026-12-20: Phase 1.6: test servers also accept `debugTeleport`, so the bot match can reach the roof quickly.

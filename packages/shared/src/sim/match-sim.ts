@@ -1,10 +1,11 @@
 import { FURNITURE } from '../content/furniture.ts';
-import { ITEMS, type Item } from '../content/items.ts';
+import { ITEMS, isMcguffin, type Item } from '../content/items.ts';
 import { TUNING } from '../content/tuning.ts';
 import type {
   BagState,
   BusyKind,
   DoorState,
+  EndReason,
   EntityState,
   FloorItemState,
   GameEvent,
@@ -25,7 +26,7 @@ import {
   type DoorInfo,
   type FurnitureInfo,
 } from '../world/building.ts';
-import type { BoxCollisionWorld } from '../world/collision.ts';
+import { pointInAabb, type BoxCollisionWorld } from '../world/collision.ts';
 import { WEAPONS, damageAt, weaponOfItem, type WeaponKind } from '../content/weapons.ts';
 import { positionAt, rayHitsCylinder } from './combat.ts';
 import { RECIPES, missingFor } from '../content/recipes.ts';
@@ -106,6 +107,14 @@ export interface SimPlayer {
   revealed: Map<number, number>;
   /** Snap traps whose rug you were standing on last step (they trigger on stepping on). */
   onTraps: Set<number>;
+  /** Standing on the helipad last step, so the "you need all four" note shows once. */
+  onPad: boolean;
+}
+
+export interface MatchResult {
+  /** Null for a draw. */
+  winner: string | null;
+  reason: EndReason;
 }
 
 interface DoorRuntime {
@@ -131,13 +140,19 @@ export class MatchSim {
   bags: DroppedBag[] = [];
   traps: PlacedTrap[] = [];
   tick = 0;
+  /** Set once the match is decided; nothing changes after that. */
+  result: MatchResult | null = null;
+  /** Tick at which the timer runs out, or null with no timer. */
+  readonly endTick: number | null;
   private readonly rng: Rng;
   private nextItemId: number;
 
   constructor(
     readonly seed: number,
     itemSeed: number,
+    opts: { timerSeconds?: number } = {},
   ) {
+    this.endTick = opts.timerSeconds ? Math.round(opts.timerSeconds * TUNING.net.tickHz) : null;
     this.building = generateBuilding(seed);
     this.collision = buildingCollision(this.building);
     this.env = { collision: this.collision, ladders: this.building.ladders };
@@ -181,6 +196,7 @@ export class MatchSim {
       placing: null,
       revealed: new Map(),
       onTraps: new Set(),
+      onPad: false,
     };
     this.players.set(id, p);
     return p;
@@ -190,7 +206,7 @@ export class MatchSim {
     const p = this.players.get(id);
     if (!p) return;
     p.ackSeq = cmd.seq;
-    if (p.dead) return;
+    if (p.dead || this.result) return;
     const stuck = this.tick < p.snaredUntil;
     const move = stuck ? { ...cmd, moveX: 0, moveZ: 0, buttons: cmd.buttons & ~BUTTON.jump } : cmd;
     p.state = stepMovement(p.state, move, this.env);
@@ -482,6 +498,7 @@ export class MatchSim {
 
   /** Advances timed actions. Call once per server tick, after applying inputs. */
   step(): void {
+    if (this.result) return;
     this.tick++;
     const keep = TUNING.combat.maxRewindSeconds * TUNING.net.tickHz + 2;
     for (const p of this.players.values()) {
@@ -504,6 +521,39 @@ export class MatchSim {
       if (b.arm) this.finishArm(p, b.arm);
     }
     this.checkSnapTraps();
+    this.checkWin();
+  }
+
+  // ---- Winning ----
+
+  mcguffinCount(p: SimPlayer): number {
+    return p.inventory.filter((i) => isMcguffin(i.kind)).length;
+  }
+
+  /** Board the helicopter with every mcguffin, or have the most when time runs out. */
+  private checkWin(): void {
+    const need = TUNING.win.mcguffinsNeeded;
+    for (const p of this.players.values()) {
+      const onPad = !p.dead && pointInAabb(p.state.pos, this.building.helipad);
+      if (onPad && this.mcguffinCount(p) >= need) {
+        this.result = { winner: p.id, reason: 'escaped' };
+        return;
+      }
+      if (onPad && !p.onPad)
+        this.tell(
+          p,
+          `The pilot won't leave without all ${need} mcguffins. You have ${this.mcguffinCount(p)}.`,
+        );
+      p.onPad = onPad;
+    }
+    if (this.endTick !== null && this.tick >= this.endTick) {
+      const ranked = [...this.players.values()].sort(
+        (a, b) => this.mcguffinCount(b) - this.mcguffinCount(a),
+      );
+      const [first, second] = ranked;
+      const tie = !first || (second && this.mcguffinCount(second) === this.mcguffinCount(first));
+      this.result = { winner: tie ? null : first.id, reason: 'time' };
+    }
   }
 
   private checkSnapTraps(): void {
@@ -865,7 +915,17 @@ export class MatchSim {
       bags: this.bags
         .filter((b) => seen.has(b.room))
         .map((b): BagState => ({ id: b.id, pos: b.pos })),
+      timeLeft:
+        this.endTick === null ? null : Math.max(0, (this.endTick - this.tick) / TUNING.net.tickHz),
     };
+  }
+
+  /** Moves a player (tests only). */
+  teleport(id: string, pos: Vec3): void {
+    const p = this.players.get(id);
+    if (!p) return;
+    p.state = { ...p.state, pos: { ...pos }, vy: 0 };
+    p.history = [{ tick: this.tick, pos: { ...pos } }];
   }
 
   /** Gives an item directly (tests and later systems such as loot). */

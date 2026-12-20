@@ -8,7 +8,9 @@ import {
   BUTTON,
   FURNITURE,
   ITEMS,
+  MCGUFFINS,
   RECIPES,
+  isMcguffin,
   TRAPS,
   WEAPONS,
   findFurniture,
@@ -39,7 +41,7 @@ import {
 import { InputController } from './input/input.ts';
 import { GameSocket } from './net/socket.ts';
 import { GameScene } from './render/scene.ts';
-import { buildStamp, startScreen, waitingRoom } from './ui/lobby.ts';
+import { buildStamp, endScreen, startScreen, waitingRoom } from './ui/lobby.ts';
 import { MapView } from './ui/map.ts';
 
 const canvas = document.getElementById('view') as HTMLCanvasElement;
@@ -48,7 +50,7 @@ const hud = document.getElementById('hud') as HTMLElement;
 
 /** Read-only state for debugging and the browser smoke test. */
 interface DebugState {
-  phase: 'connecting' | 'start' | 'lobby' | 'playing' | 'reconnecting' | 'disconnected';
+  phase: 'connecting' | 'start' | 'lobby' | 'playing' | 'ended' | 'reconnecting' | 'disconnected';
   playerId: string;
   code: string;
   self: MoverState | null;
@@ -81,6 +83,7 @@ let scene: GameScene | null = null;
 let building: Building | null = null;
 let map: MapView | null = null;
 let showError: (m: string) => void = () => {};
+let soloMatch = false;
 
 const presetCode = new URLSearchParams(location.search).get('m')?.toUpperCase() ?? '';
 
@@ -129,7 +132,8 @@ socket.onMessage((msg) => {
       }
       debug.phase = 'start';
       showError = startScreen(ui, presetCode, {
-        onCreate: (avatar, solo) => socket.send({ t: 'createMatch', avatar, solo }),
+        onCreate: (avatar, solo, timerMinutes) =>
+          socket.send({ t: 'createMatch', avatar, solo, timerMinutes }),
         onJoin: (code, avatar) => socket.send({ t: 'joinMatch', code, avatar }),
       });
       return;
@@ -139,6 +143,7 @@ socket.onMessage((msg) => {
     case 'lobbyState':
       debug.phase = 'lobby';
       debug.code = msg.code;
+      soloMatch = msg.solo;
       history.replaceState(null, '', msg.solo ? location.pathname : `?m=${msg.code}${lagParam()}`);
       waitingRoom(ui, msg, debug.playerId, () => socket.send({ t: 'ready' }));
       return;
@@ -147,6 +152,12 @@ socket.onMessage((msg) => {
       return;
     case 'snapshot':
       onSnapshot(msg);
+      return;
+    case 'matchEnd':
+      debug.phase = 'ended';
+      document.exitPointerLock?.();
+      craftPanel.hidden = true;
+      endScreen(ui, msg, debug.playerId, soloMatch, () => socket.send({ t: 'rematch' }));
       return;
     case 'pong':
       ping = Math.round(performance.now() - msg.clientTime);
@@ -182,6 +193,7 @@ let me: SelfStatus = {
   placing: null,
 };
 let traps: TrapState[] = [];
+let timeLeft: number | null = null;
 /** Trap item T places next; falls back to the first trap in your bag. */
 let selectedTrap: number | null = null;
 let bags: BagState[] = [];
@@ -210,19 +222,27 @@ function startMatch(seed: number, state: MoverState, ackSeq: number): void {
     predictor = new Predictor(state, { collision, ladders: building!.ladders });
     return;
   }
+  const rematch = building !== null;
   building = generateBuilding(seed);
   collision = buildingCollision(building);
   predictor = new Predictor(state, { collision, ladders: building.ladders });
+  if (rematch) resetMatchState();
   try {
-    scene = new GameScene(canvas);
+    if (scene) scene.reset();
+    else scene = new GameScene(canvas);
     scene.buildBuilding(building);
     debug.webgl = true;
   } catch (e) {
     console.error('WebGL unavailable', e);
     hud.textContent = 'WebGL is not available in this browser.';
   }
+  map?.el.remove();
   map = new MapView(building);
   document.body.append(map.el);
+  if (rematch) {
+    say('New building. Find the four mcguffins.');
+    return;
+  }
   hud.hidden = false;
   document.body.append(crosshair);
   hint = Object.assign(document.createElement('div'), {
@@ -233,6 +253,19 @@ function startMatch(seed: number, state: MoverState, ackSeq: number): void {
   document.body.append(hint);
   lastFrame = performance.now();
   requestAnimationFrame(frame);
+}
+
+/** Clears what the last match left behind, before a rematch on a new building. */
+function resetMatchState(): void {
+  doorStates.length = 0;
+  inventory = [];
+  floorItems = [];
+  bags = [];
+  traps = [];
+  busy = null;
+  selectedTrap = null;
+  searchedEmpty.clear();
+  correction = { x: 0, y: 0, z: 0 };
 }
 
 function onSnapshot(s: SnapshotMsg): void {
@@ -250,6 +283,7 @@ function onSnapshot(s: SnapshotMsg): void {
   me = s.me;
   bags = s.bags;
   traps = s.traps;
+  timeLeft = s.timeLeft;
   for (const e of s.events) onEvent(e);
   const before = predictor.state.pos;
   const after = predictor.reconcile(s.you, s.ackSeq).pos;
@@ -614,12 +648,18 @@ function frame(now: number): void {
   debug.self = mover;
   debug.pending = predictor!.pendingCount;
   debug.visited = [...(map?.visited ?? [])];
+  const got = inventory.filter((i) => isMcguffin(i.kind)).length;
+  const clock =
+    timeLeft === null
+      ? ''
+      : `   ${Math.floor(timeLeft / 60)}:${String(Math.floor(timeLeft % 60)).padStart(2, '0')}`;
   const lag = socket.lagMs ? ` (+${socket.lagMs * 2} sim)` : '';
   const held = heldKind();
   const heldItem = inventory.find((i) => i.id === me.equipped);
   const ammo = heldItem?.uses !== undefined ? ` (${heldItem.uses})` : '';
   hud.textContent =
-    `${roomLabel(b, room)}  ping ${ping}ms${lag}\n` +
+    `${roomLabel(b, room)}  ping ${ping}ms${lag}${clock}\n` +
+    `Mcguffins ${got}/${MCGUFFINS.length}${got === MCGUFFINS.length ? '  Get to the helicopter on the roof!' : ''}\n` +
     `HP ${me.hp}${me.snared > 0 ? '  SNARED' : ''}   ${WEAPONS[held].name}${ammo}   [1-5/Q switch]\n${inventoryLine()}`;
   const label = busy
     ? `${BUSY_TEXT[busy.kind]}… ${Math.round(busy.progress * 100)}%`
@@ -647,6 +687,7 @@ function frame(now: number): void {
   scene?.setTraps(traps);
   drawCraft();
   scene?.setViewModel(heldKind());
+  crosshair.hidden = debug.phase !== 'playing';
   deathPanel.hidden = !me.dead;
   if (me.dead) deathPanel.textContent = `You are dead. Respawning in ${Math.ceil(me.respawnIn)}…`;
   scene?.setVisibleRooms(visibleRooms(b, room));

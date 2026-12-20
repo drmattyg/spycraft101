@@ -78,6 +78,8 @@ export interface Building {
   furniture: FurnitureInfo[];
   solids: SolidPiece[];
   spawns: Vec3[];
+  /** Landing pad on the roof. Standing on it with every mcguffin wins. */
+  helipad: Aabb;
 }
 
 export function roomIndex(ix: number, iz: number, floor: number): number {
@@ -446,7 +448,18 @@ export function generateBuilding(seed: number): Building {
     z: (r.bounds.min.z + r.bounds.max.z) / 2,
   }));
 
-  return { seed, rooms, doors, ladders, furniture, solids, spawns };
+  // Helipad: the roof quadrant farthest from the roof hatch.
+  const hc = { x: (rh.min.x + rh.max.x) / 2, z: (rh.min.z + rh.max.z) / 2 };
+  const quads = [0.25, 0.75].flatMap((fx) =>
+    [0.25, 0.75].map((fz) => ({ x: fx * BUILDING_WIDTH, z: fz * BUILDING_WIDTH })),
+  );
+  const far = quads.reduce((a, q) =>
+    Math.hypot(q.x - hc.x, q.z - hc.z) > Math.hypot(a.x - hc.x, a.z - hc.z) ? q : a,
+  );
+  const hp = TUNING.win.helipadSize / 2;
+  const helipad = aabb(far.x - hp, ROOF_Y - 0.05, far.z - hp, far.x + hp, ROOF_Y + 3, far.z + hp);
+
+  return { seed, rooms, doors, ladders, furniture, solids, spawns, helipad };
 }
 
 /** Collision for a building. Closed doors are dynamic solids keyed `door:<id>`. */

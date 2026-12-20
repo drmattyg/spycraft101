@@ -6,13 +6,17 @@ import { Match } from './match.ts';
 export class Lobby {
   private readonly matches = new Map<string, Match>();
 
-  create(solo: boolean, seeds: { seed?: number; itemSeed?: number } = {}): Match {
+  create(solo: boolean, seeds: { seed?: number; itemSeed?: number } = {}, timerMinutes = 0): Match {
     const code = this.newCode();
+    const fresh = () => ({ seed: randomInt(2 ** 31), itemSeed: randomInt(2 ** 31) });
+    const first = fresh();
     const match = new Match(
       code,
       solo,
-      seeds.seed ?? randomInt(2 ** 31),
-      seeds.itemSeed ?? randomInt(2 ** 31),
+      seeds.seed ?? first.seed,
+      seeds.itemSeed ?? first.itemSeed,
+      timerMinutes,
+      fresh,
       () => this.matches.delete(code),
     );
     this.matches.set(code, match);

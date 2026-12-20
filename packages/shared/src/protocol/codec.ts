@@ -43,6 +43,14 @@ export function decodeClientMessage(data: string): ClientMessage | null {
         solo: raw.solo === true,
         ...(Number.isInteger(raw.seed) ? { seed: raw.seed as number } : {}),
         ...(Number.isInteger(raw.itemSeed) ? { itemSeed: raw.itemSeed as number } : {}),
+        ...(Number.isInteger(raw.timerMinutes)
+          ? {
+              timerMinutes: Math.max(
+                0,
+                Math.min(TUNING.win.maxTimerMinutes, raw.timerMinutes as number),
+              ),
+            }
+          : {}),
       };
     case 'joinMatch':
       return typeof raw.code === 'string' && isAvatarId(raw.avatar)
@@ -50,6 +58,14 @@ export function decodeClientMessage(data: string): ClientMessage | null {
         : null;
     case 'ready':
       return { t: 'ready' };
+    case 'rematch':
+      return { t: 'rematch' };
+    case 'debugTeleport': {
+      const p = raw.pos;
+      if (!isObj(p) || ![p.x, p.y, p.z].every((v) => typeof v === 'number' && Number.isFinite(v)))
+        return null;
+      return { t: 'debugTeleport', pos: { x: p.x as number, y: p.y as number, z: p.z as number } };
+    }
     case 'input': {
       if (!Array.isArray(raw.cmds)) return null;
       const cmds: InputCommand[] = raw.cmds
