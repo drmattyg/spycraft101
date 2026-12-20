@@ -55,8 +55,11 @@ export class GameScene {
     const grid = new THREE.GridHelper(s, 8, 0x3a281c, 0x3a281c);
     grid.position.set(s / 2, 0.005, s / 2);
     this.scene.add(grid);
-    const ceiling = floor.clone();
-    ceiling.material = new THREE.MeshBasicMaterial({ color: 0x6e6a5e });
+    // Unlit so it is not lost in shadow; the lights all point down.
+    const ceiling = new THREE.Mesh(
+      new THREE.PlaneGeometry(s, s),
+      new THREE.MeshBasicMaterial({ color: 0x6e6a5e }),
+    );
     ceiling.rotation.x = Math.PI / 2;
     ceiling.position.y = room.height;
     this.scene.add(ceiling);
