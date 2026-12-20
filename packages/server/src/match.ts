@@ -1,23 +1,9 @@
 import {
-  BUILDING_WIDTH,
+  MatchSim,
   TUNING,
-  buildingCollision,
-  doorsOfRoom,
-  findDoorInReach,
-  generateBuilding,
-  newMover,
-  roomAt,
-  setDoorSolid,
-  stepMovement,
   type ActionKind,
   type AvatarId,
-  type BoxCollisionWorld,
-  type Building,
-  type DoorInfo,
-  type EntityState,
   type InputCommand,
-  type MovementEnv,
-  type MoverState,
   type ServerMessage,
 } from '@spycraft/shared';
 
@@ -34,27 +20,25 @@ interface MatchPlayer {
   dropTimer: ReturnType<typeof setTimeout> | null;
   avatar: AvatarId;
   ready: boolean;
-  state: MoverState;
   inputs: InputCommand[];
-  ackSeq: number;
 }
 
-/** One game: lobby phase until everyone is ready, then a fixed-rate tick loop. */
+/**
+ * One game: lobby until everyone is ready, then a fixed-rate tick loop around
+ * the shared MatchSim, which owns all the rules.
+ */
 export class Match {
   readonly players = new Map<string, MatchPlayer>();
   phase: 'lobby' | 'playing' | 'closed' = 'lobby';
-  tick = 0;
-  private building: Building | null = null;
-  private collision: BoxCollisionWorld | null = null;
-  private env: MovementEnv | null = null;
-  /** Open flag per door id. */
-  doorOpen: boolean[] = [];
+  sim: MatchSim | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
 
   constructor(
     readonly code: string,
     readonly solo: boolean,
     readonly seed: number,
+    /** Secret seed for item placement and dice rolls. Never sent to clients. */
+    private readonly itemSeed: number,
     private readonly onClose: () => void,
   ) {}
 
@@ -70,9 +54,7 @@ export class Match {
       dropTimer: null,
       avatar,
       ready: false,
-      state: newMover({ x: 0, y: 0, z: 0 }, 0),
       inputs: [],
-      ackSeq: 0,
     });
     this.broadcastLobby();
     return true;
@@ -101,12 +83,20 @@ export class Match {
 
   queueInputs(id: string, cmds: InputCommand[]): void {
     const p = this.players.get(id);
-    if (!p || this.phase !== 'playing') return;
-    for (const c of cmds) if (c.seq > p.ackSeq) p.inputs.push(c);
+    const sp = this.sim?.players.get(id);
+    if (!p || !sp || this.phase !== 'playing') return;
+    for (const c of cmds) if (c.seq > sp.ackSeq) p.inputs.push(c);
     p.inputs.sort((a, b) => a.seq - b.seq);
     if (p.inputs.length > TUNING.net.maxQueuedInputs) {
       p.inputs.splice(0, p.inputs.length - TUNING.net.maxQueuedInputs);
     }
+  }
+
+  /** Handles a discrete request. The sim works out the target from its own state. */
+  action(id: string, kind: ActionKind): void {
+    if (this.phase !== 'playing' || !this.sim) return;
+    if (kind === 'use') this.sim.use(id);
+    else if (kind === 'useKey') this.sim.useKey(id);
   }
 
   /**
@@ -128,11 +118,17 @@ export class Match {
   /** Reattaches a returning player and resends the match start with their current state. */
   reconnect(id: string, link: PlayerLink): boolean {
     const p = this.players.get(id);
-    if (!p || this.phase !== 'playing') return false;
+    const sp = this.sim?.players.get(id);
+    if (!p || !sp || this.phase !== 'playing') return false;
     if (p.dropTimer) clearTimeout(p.dropTimer);
     p.dropTimer = null;
     p.link = link;
-    link.send({ t: 'matchStart', seed: this.seed, you: { id, state: p.state }, ackSeq: p.ackSeq });
+    link.send({
+      t: 'matchStart',
+      seed: this.seed,
+      you: { id, state: sp.state },
+      ackSeq: sp.ackSeq,
+    });
     return true;
   }
 
@@ -150,57 +146,16 @@ export class Match {
     this.onClose();
   }
 
-  /** Handles a discrete request. The server works out the target from its own state. */
-  action(id: string, kind: ActionKind): void {
-    const p = this.players.get(id);
-    if (!p || this.phase !== 'playing') return;
-    if (kind === 'use') {
-      const door = this.building && findDoorInReach(this.building, p.state);
-      if (door) this.toggleDoor(door);
-    }
-  }
-
-  private toggleDoor(d: DoorInfo): void {
-    if (!this.collision) return;
-    const open = !this.doorOpen[d.id];
-    if (!open) {
-      // Don't close a door on someone standing in the doorway.
-      for (const q of this.players.values()) {
-        const r = TUNING.player.radius;
-        const inGap =
-          q.state.pos.x + r > d.box.min.x &&
-          q.state.pos.x - r < d.box.max.x &&
-          q.state.pos.z + r > d.box.min.z &&
-          q.state.pos.z - r < d.box.max.z &&
-          q.state.pos.y < d.box.max.y;
-        if (inGap) return;
-      }
-    }
-    this.doorOpen[d.id] = open;
-    setDoorSolid(this.collision, d, open);
-  }
-
   private start(): void {
     this.phase = 'playing';
-    this.building = generateBuilding(this.seed);
-    this.collision = buildingCollision(this.building);
-    this.env = { collision: this.collision, ladders: this.building.ladders };
-    this.doorOpen = this.building.doors.map(() => false);
-    let i = 0;
+    const sim = new MatchSim(this.seed, this.itemSeed);
+    this.sim = sim;
     for (const p of this.players.values()) {
-      const spawn = this.building.spawns[i % this.building.spawns.length]!;
-      // Face a door of the spawn room.
-      const door = doorsOfRoom(this.building, roomAt(spawn))[0];
-      const c = door
-        ? { x: (door.box.min.x + door.box.max.x) / 2, z: (door.box.min.z + door.box.max.z) / 2 }
-        : { x: BUILDING_WIDTH / 2, z: BUILDING_WIDTH / 2 };
-      const yaw = Math.atan2(-(c.x - spawn.x), -(c.z - spawn.z));
-      p.state = newMover(spawn, yaw);
-      i++;
+      const sp = sim.addPlayer(p.id, p.avatar);
       p.link?.send({
         t: 'matchStart',
         seed: this.seed,
-        you: { id: p.id, state: p.state },
+        you: { id: p.id, state: sp.state },
         ackSeq: 0,
       });
     }
@@ -209,71 +164,22 @@ export class Match {
 
   /** One server tick. Public so tests can drive it without timers. */
   step(): void {
-    if (this.phase !== 'playing' || !this.env) return;
-    this.tick++;
+    const sim = this.sim;
+    if (this.phase !== 'playing' || !sim) return;
     for (const p of this.players.values()) {
       const n = Math.min(p.inputs.length, TUNING.net.maxInputsPerTick);
-      for (const cmd of p.inputs.splice(0, n)) {
-        p.state = stepMovement(p.state, cmd, this.env);
-        p.ackSeq = cmd.seq;
+      for (const cmd of p.inputs.splice(0, n)) sim.applyInput(p.id, cmd);
+    }
+    sim.step();
+    const { tickHz, snapshotHz } = TUNING.net;
+    const t = sim.tick;
+    if (Math.floor((t * snapshotHz) / tickHz) !== Math.floor(((t - 1) * snapshotHz) / tickHz)) {
+      for (const p of this.players.values()) {
+        if (!p.link) continue;
+        const snap = sim.snapshotFor(p.id);
+        if (snap) p.link.send(snap);
       }
     }
-    const { tickHz, snapshotHz } = TUNING.net;
-    const sendNow =
-      Math.floor((this.tick * snapshotHz) / tickHz) !==
-      Math.floor(((this.tick - 1) * snapshotHz) / tickHz);
-    if (sendNow) this.sendSnapshots();
-  }
-
-  private sendSnapshots(): void {
-    for (const p of this.players.values()) {
-      p.link?.send({
-        t: 'snapshot',
-        tick: this.tick,
-        ackSeq: p.ackSeq,
-        you: p.state,
-        others: this.visibleTo(p),
-        doors: this.doorsVisibleTo(p),
-      });
-    }
-  }
-
-  /**
-   * Hidden-information filter: rooms the viewer can see into. Their own room,
-   * rooms through an open door, and rooms joined by a ladder hatch.
-   */
-  private roomsSeenFrom(room: number): Set<number> {
-    const out = new Set([room]);
-    const b = this.building;
-    if (!b) return out;
-    for (const d of doorsOfRoom(b, room)) {
-      if (this.doorOpen[d.id]) out.add(d.a === room ? d.b : d.a);
-    }
-    for (const l of b.ladders) {
-      if (l.from === room) out.add(l.to);
-      if (l.to === room) out.add(l.from);
-    }
-    return out;
-  }
-
-  /** Opponents the viewer can see. Anyone else is never sent. */
-  private visibleTo(viewer: MatchPlayer): EntityState[] {
-    const seen = this.roomsSeenFrom(roomAt(viewer.state.pos));
-    const out: EntityState[] = [];
-    for (const p of this.players.values()) {
-      if (p === viewer || !seen.has(roomAt(p.state.pos))) continue;
-      out.push({ id: p.id, avatar: p.avatar, pos: p.state.pos, yaw: p.state.yaw });
-    }
-    return out;
-  }
-
-  /** Only the doors of the viewer's own room, so door changes elsewhere don't reveal the opponent. */
-  private doorsVisibleTo(viewer: MatchPlayer): { id: number; open: boolean }[] {
-    if (!this.building) return [];
-    return doorsOfRoom(this.building, roomAt(viewer.state.pos)).map((d) => ({
-      id: d.id,
-      open: this.doorOpen[d.id] ?? false,
-    }));
   }
 
   private broadcastLobby(): void {

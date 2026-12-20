@@ -1,8 +1,9 @@
 import type { AvatarId } from '../content/avatars.ts';
+import type { Item, ItemKind } from '../content/items.ts';
 import type { InputCommand, MoverState } from '../sim/movement.ts';
 import type { Vec3 } from '../util/math.ts';
 
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 
 // ---- Client to server ----
 
@@ -17,6 +18,9 @@ export interface CreateMatchMsg {
   avatar: AvatarId;
   /** Starts immediately with one player. */
   solo: boolean;
+  /** Fixed seeds, honoured only by a server started for tests. */
+  seed?: number;
+  itemSeed?: number;
 }
 export interface JoinMatchMsg {
   t: 'joinMatch';
@@ -31,7 +35,7 @@ export interface InputMsg {
   cmds: InputCommand[];
 }
 /** Discrete requests. The server decides what they hit, from its own copy of your position and aim. */
-export type ActionKind = 'use';
+export type ActionKind = 'use' | 'useKey';
 export interface ActionMsg {
   t: 'action';
   kind: ActionKind;
@@ -77,7 +81,27 @@ export interface MatchStartMsg {
 export interface DoorState {
   id: number;
   open: boolean;
+  locked: boolean;
+  /** Kicked in: permanently open, cannot be closed or locked. */
+  broken: boolean;
 }
+
+/** An item lying on the floor where you can see it. */
+export interface FloorItemState {
+  id: number;
+  kind: ItemKind;
+  pos: Vec3;
+}
+
+export type SoundKind = 'kick' | 'doorBreak';
+
+export type GameEvent =
+  | { t: 'message'; text: string }
+  /** room is the room the sound came from (-1 if unknown). */
+  | { t: 'sound'; sound: SoundKind; room: number }
+  | { t: 'searched'; furnitureId: number; found: ItemKind[] };
+
+export type BusyKind = 'search' | 'safe' | 'kick';
 export interface EntityState {
   id: string;
   avatar: AvatarId;
@@ -94,6 +118,13 @@ export interface SnapshotMsg {
   others: EntityState[];
   /** Doors of the room you are in. */
   doors: DoorState[];
+  inventory: Item[];
+  /** Items on the floor in rooms you can see. */
+  floorItems: FloorItemState[];
+  /** A timed action in progress, if any. */
+  busy: { kind: BusyKind; progress: number } | null;
+  /** Things that happened to you since the last snapshot. */
+  events: GameEvent[];
 }
 export interface ErrorMsg {
   t: 'error';

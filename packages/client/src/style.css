@@ -139,3 +139,33 @@ input {
   image-rendering: pixelated;
   pointer-events: none;
 }
+#hud {
+  white-space: pre;
+}
+#prompt {
+  position: fixed;
+  top: calc(50% + 24px);
+  width: 100%;
+  text-align: center;
+  pointer-events: none;
+  text-shadow: 1px 1px 0 #000;
+}
+#prompt.busy {
+  left: 50%;
+  width: 260px;
+  margin-left: -130px;
+  border: 1px solid #c9a227;
+  background: linear-gradient(
+    to right,
+    rgba(201, 162, 39, 0.7) calc(var(--progress) * 100%),
+    rgba(0, 0, 0, 0.5) calc(var(--progress) * 100%)
+  );
+}
+#feed {
+  position: fixed;
+  left: 10px;
+  bottom: 12px;
+  font-size: 13px;
+  pointer-events: none;
+  text-shadow: 1px 1px 0 #000;
+}

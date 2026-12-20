@@ -5,15 +5,21 @@ import {
   ROOF_INDEX,
   TUNING,
   buildingCollision,
-  findDoorInReach,
+  FURNITURE,
+  ITEMS,
+  findTarget,
   generateBuilding,
   roomAt,
   setDoorSolid,
   type AvatarId,
   type BoxCollisionWorld,
   type Building,
+  type DoorState,
   type EntityState,
+  type FloorItemState,
+  type GameEvent,
   type InputCommand,
+  type Item,
   type MoverState,
   type SnapshotMsg,
   type Vec3,
@@ -148,7 +154,12 @@ let correction: Vec3 = { x: 0, y: 0, z: 0 };
 const remote = new Map<string, { avatar: AvatarId; buf: InterpolationBuffer }>();
 /** Estimated (local seconds - server seconds). */
 let clockOffset: number | null = null;
-const doorOpen: boolean[] = [];
+const doorStates: (DoorState | undefined)[] = [];
+let inventory: Item[] = [];
+let floorItems: FloorItemState[] = [];
+let busy: SnapshotMsg['busy'] = null;
+/** Containers you have searched and found empty. */
+const searchedEmpty = new Set<number>();
 let seq = 0;
 let acc = 0;
 let lastFrame = 0;
@@ -166,7 +177,7 @@ function startMatch(seed: number, state: MoverState, ackSeq: number): void {
   clockOffset = null;
   if (resuming) {
     collision = buildingCollision(building!);
-    doorOpen.length = 0;
+    doorStates.length = 0;
     predictor = new Predictor(state, { collision, ladders: building!.ladders });
     return;
   }
@@ -187,7 +198,8 @@ function startMatch(seed: number, state: MoverState, ackSeq: number): void {
   document.body.append(Object.assign(document.createElement('div'), { className: 'crosshair' }));
   hint = Object.assign(document.createElement('div'), {
     className: 'hint',
-    textContent: 'Click to look around. WASD move, Space jump, E open doors, M map.',
+    textContent:
+      'Click to look around. WASD move, Space jump, E use/search, F lock with a key, M map.',
   });
   document.body.append(hint);
   lastFrame = performance.now();
@@ -197,12 +209,16 @@ function startMatch(seed: number, state: MoverState, ackSeq: number): void {
 function onSnapshot(s: SnapshotMsg): void {
   if (!predictor || !building || !collision) return;
   for (const d of s.doors) {
-    if (doorOpen[d.id] !== d.open) {
-      doorOpen[d.id] = d.open;
-      setDoorSolid(collision, building.doors[d.id]!, d.open);
-      scene?.setDoorOpen(d.id, d.open);
-    }
+    const old = doorStates[d.id];
+    if (old && old.open === d.open && old.locked === d.locked && old.broken === d.broken) continue;
+    doorStates[d.id] = d;
+    setDoorSolid(collision, building.doors[d.id]!, d.open || d.broken);
+    scene?.setDoor(d.id, d);
   }
+  inventory = s.inventory;
+  floorItems = s.floorItems;
+  busy = s.busy;
+  for (const e of s.events) onEvent(e);
   const before = predictor.state.pos;
   const after = predictor.reconcile(s.you, s.ackSeq).pos;
   correction = {
@@ -242,7 +258,8 @@ setInterval(() => {
 function visibleRooms(b: Building, room: number): Set<number> {
   const out = new Set([room]);
   for (const d of b.doors) {
-    if (!doorOpen[d.id]) continue;
+    const s = doorStates[d.id];
+    if (!s?.open && !s?.broken) continue;
     if (d.a === room) out.add(d.b);
     if (d.b === room) out.add(d.a);
   }
@@ -260,11 +277,77 @@ function roomLabel(b: Building, room: number): string {
   return r ? `Floor ${r.floor + 1}, room ${ROOM_LABELS[r.ix]}${r.iz + 1}` : '';
 }
 
+const prompt = document.createElement('div');
+prompt.id = 'prompt';
+document.body.append(prompt);
+const feed = document.createElement('div');
+feed.id = 'feed';
+document.body.append(feed);
+
+function say(text: string): void {
+  const line = Object.assign(document.createElement('div'), { textContent: text });
+  feed.append(line);
+  while (feed.children.length > 5) feed.firstChild?.remove();
+  setTimeout(() => line.remove(), 6000);
+}
+
+function floorName(room: number): string {
+  if (room === ROOF_INDEX) return 'the roof';
+  const r = building?.rooms[room];
+  return r ? `floor ${r.floor + 1}` : 'somewhere';
+}
+
+function onEvent(e: GameEvent): void {
+  if (e.t === 'message') say(e.text);
+  else if (e.t === 'sound') {
+    const where = floorName(e.room);
+    say(
+      e.sound === 'kick'
+        ? `BANG! Someone is kicking a door on ${where}.`
+        : `CRASH! A door gave way on ${where}.`,
+    );
+  } else if (e.t === 'searched' && e.found.length === 0) searchedEmpty.add(e.furnitureId);
+}
+
+function promptFor(b: Building, me: MoverState): string {
+  const t = findTarget(b, me, floorItems);
+  const hasKey = inventory.some((i) => i.kind === 'key');
+  if (!t) return '';
+  if (t.kind === 'floorItem') {
+    const it = floorItems.find((f) => f.id === t.itemId);
+    return it ? `[E] pick up ${ITEMS[it.kind].name}` : '';
+  }
+  if (t.kind === 'furniture') {
+    const name = FURNITURE[t.furniture.kind].name.toLowerCase();
+    const what =
+      t.furniture.kind === 'painting'
+        ? 'open the wall safe behind the painting'
+        : `search the ${name}`;
+    return `[E] ${what}${searchedEmpty.has(t.furniture.id) ? ' (empty last time)' : ''}`;
+  }
+  const d = doorStates[t.door.id];
+  if (d?.broken) return 'Smashed door';
+  const key = hasKey && !d?.open ? `  [F] ${d?.locked ? 'unlock' : 'lock'} with key` : '';
+  if (d?.locked) return `[E] kick the locked door (loud)${key}`;
+  return `[E] ${d?.open ? 'close' : 'open'} door${key}`;
+}
+
+function inventoryLine(): string {
+  if (!inventory.length) return 'Bag: empty';
+  return (
+    'Bag: ' +
+    inventory
+      .map((i) => (i.uses !== undefined ? `${ITEMS[i.kind].name} (${i.uses})` : ITEMS[i.kind].name))
+      .join(', ')
+  );
+}
+
 function frame(now: number): void {
   const dt = Math.min(now - lastFrame, 250);
   lastFrame = now;
   for (const p of input.poll(dt / 1000)) {
     if (p === 'use') socket.send({ t: 'action', kind: 'use' });
+    if (p === 'useKey') socket.send({ t: 'action', kind: 'useKey' });
     if (p === 'map') map?.toggle();
   }
   acc += dt;
@@ -306,10 +389,14 @@ function frame(now: number): void {
   debug.self = me;
   debug.pending = predictor!.pendingCount;
   debug.visited = [...(map?.visited ?? [])];
-  const door = findDoorInReach(b, { ...me, yaw: input.actions.yaw });
-  const prompt = door ? `  [E] ${doorOpen[door.id] ? 'close' : 'open'} door` : '';
   const lag = socket.lagMs ? ` (+${socket.lagMs * 2} sim)` : '';
-  hud.textContent = `${roomLabel(b, room)}  ping ${ping}ms${lag}${prompt}`;
+  hud.textContent = `${roomLabel(b, room)}  ping ${ping}ms${lag}\n${inventoryLine()}`;
+  const label = busy
+    ? `${busy.kind === 'kick' ? 'Kicking' : busy.kind === 'safe' ? 'Cracking the safe' : 'Searching'}… ${Math.round(busy.progress * 100)}%`
+    : promptFor(b, { ...me, yaw: input.actions.yaw });
+  if (prompt.textContent !== label) prompt.textContent = label;
+  prompt.style.setProperty('--progress', busy ? String(busy.progress) : '0');
+  prompt.classList.toggle('busy', !!busy);
   if (map?.open) map.draw(me.pos, input.actions.yaw, room);
 
   // Opponents, drawn slightly in the past between two snapshots.
@@ -320,6 +407,7 @@ function frame(now: number): void {
     if (at) others.push({ id, avatar: r.avatar, pos: at.pos, yaw: at.yaw });
   }
   scene?.setVisibleRooms(visibleRooms(b, room));
+  scene?.setFloorItems(floorItems);
   scene?.setOthers(others, 1);
   scene?.render(eye, input.actions.yaw);
   requestAnimationFrame(frame);

@@ -76,9 +76,9 @@ test('two players join, move, open a door, and use the map', async ({ browser })
 
   // Open the door and walk through into the next room.
   const home = (await state(a)).room;
-  await expect(a.locator('#hud')).toContainText('[E] open door');
+  await expect(a.locator('#prompt')).toContainText('[E] open door');
   await a.keyboard.press('KeyE');
-  await expect(a.locator('#hud')).toContainText('[E] close door');
+  await expect(a.locator('#prompt')).toContainText('[E] close door');
   await a.waitForTimeout(300);
   await a.screenshot({ path: `${SHOTS}/4-door-open.png` });
   await a.keyboard.down('KeyW');

@@ -24,3 +24,8 @@ Small choices made by build agents without asking Matt. One line each: date, cho
 - 2026-12-20: Phase 1.2: remote players are drawn 100 ms behind the newest snapshot, timed from the server tick, with the clock offset taken from the fastest delivery seen.
 - 2026-12-20: Phase 1.2: rejoin uses a session token kept in sessionStorage (per tab, survives reload), valid for 60 s after a drop. The match keeps running; the absent spy just stands there. A server restart (deploy) still ends matches.
 - 2026-12-20: Phase 1.2: `?lag=N` in the page URL adds N ms each way on that client, for feeling latency locally and in the smoke test.
+- 2026-12-20: Phase 1.3: all match rules moved into `MatchSim` in `shared/src/sim/match-sim.ts`; the server's `Match` only handles lobby, sockets, input queues and the tick timer.
+- 2026-12-20: Phase 1.3: item placement and dice rolls use a second, secret seed that is never sent, because clients regenerate the building from the public seed.
+- 2026-12-20: Phase 1.3: searching takes everything in the container (bag of 12). Painting = wall safe, 3 s. Drawers and TV are 1 s searches. Rugs and outlets hide nothing (they are trap anchors later).
+- 2026-12-20: Phase 1.3: E on a locked door kicks it (1 s, 35% to smash, heard everywhere with the floor named). F locks or unlocks with a key. 5 keys per match; 10% of doors start locked, never a spawn room's.
+- 2026-12-20: Phase 1.3: `createMatch` accepts fixed seeds only when the server is started with `allowFixedSeeds` (tests).

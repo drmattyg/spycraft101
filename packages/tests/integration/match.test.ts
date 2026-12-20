@@ -1,13 +1,13 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startServer, type RunningServer } from '@spycraft/server';
-import { doorsOfRoom, generateBuilding, roomAt } from '@spycraft/shared';
+import { MatchSim, TUNING, doorsOfRoom, generateBuilding, roomAt } from '@spycraft/shared';
 import { Bot } from './bot.ts';
 
 let server: RunningServer;
 let url: string;
 
 beforeAll(async () => {
-  server = await startServer({ port: 0, build: 'test' });
+  server = await startServer({ port: 0, build: 'test', allowFixedSeeds: true });
   url = `ws://localhost:${server.port}/ws`;
 });
 afterAll(() => server.close());
@@ -92,6 +92,73 @@ describe('two bots over a real server', () => {
     await a.waitFor('matchStart');
     const snap = await a.waitFor('snapshot');
     expect(snap.others).toEqual([]);
+    a.close();
+  });
+
+  it('searches a chest of drawers, finds a key, locks a door, and then has to kick it', async () => {
+    // Pick seeds where the spawn room's drawers hide a key and the spawn room's door starts unlocked.
+    let target: { fid: number } | null = null;
+    let seed = 0;
+    while (!target) {
+      seed++;
+      const sim = new MatchSim(seed, seed);
+      const home = roomAt(sim.building.spawns[0]!);
+      const door = doorsOfRoom(sim.building, home)[0];
+      if (!door || sim.doors[door.id]!.locked) continue;
+      for (const [fid, items] of sim.containers) {
+        const f = sim.building.furniture[fid]!;
+        if (f.room === home && f.kind === 'drawers' && items.some((i) => i.kind === 'key')) {
+          target = { fid };
+        }
+      }
+    }
+    const a = new Bot(url);
+    await a.connect();
+    a.send({ t: 'createMatch', avatar: 'walther', solo: true, seed, itemSeed: seed });
+    await a.waitFor('lobbyState');
+    a.send({ t: 'ready' });
+    const start = await a.waitFor('matchStart');
+    await a.waitFor('snapshot');
+    const building = generateBuilding(start.seed);
+    const f = building.furniture[target.fid]!;
+    const c = { x: (f.box.min.x + f.box.max.x) / 2, z: (f.box.min.z + f.box.max.z) / 2 };
+    const fwd = { x: -Math.sin(f.facing), z: -Math.cos(f.facing) };
+    // Walk out into the room first, then to just in front of the drawers.
+    const rb = building.rooms[f.room]!.bounds;
+    await a.walkTo(c.x + fwd.x * 2.5, c.z + fwd.z * 2.5, 0.3);
+    await a.walkTo(c.x + fwd.x * 1.0, c.z + fwd.z * 1.0, 0.2);
+    expect(roomAt(a.state!.pos)).toBe(f.room);
+    await a.face(c.x, c.z);
+    a.send({ t: 'action', kind: 'use' });
+    const searched = await a.waitFor('snapshot', (s) => s.events.some((e) => e.t === 'searched'));
+    const found = searched.events.find((e) => e.t === 'searched');
+    expect(found).toMatchObject({ furnitureId: target.fid });
+    const withKey = await a.waitFor('snapshot', (s) => s.inventory.some((i) => i.kind === 'key'));
+    expect(withKey.inventory.find((i) => i.kind === 'key')!.uses).toBe(3);
+
+    // Lock the spawn room's door, then try to open it: that starts a kick.
+    const door = doorsOfRoom(building, roomAt(a.state!.pos))[0]!;
+    const dc = {
+      x: (door.box.min.x + door.box.max.x) / 2,
+      z: (door.box.min.z + door.box.max.z) / 2,
+    };
+    const rc = { x: (rb.min.x + rb.max.x) / 2, z: (rb.min.z + rb.max.z) / 2 };
+    const inward =
+      door.along === 'x'
+        ? { x: 0, z: Math.sign(rc.z - dc.z) }
+        : { x: Math.sign(rc.x - dc.x), z: 0 };
+    await a.walkTo(rc.x, rc.z, 0.4);
+    await a.walkTo(dc.x + inward.x * 1.2, dc.z + inward.z * 1.2, 0.2);
+    await a.face(dc.x, dc.z);
+    a.send({ t: 'action', kind: 'useKey' });
+    await a.waitFor('snapshot', (s) => s.doors.some((d) => d.id === door.id && d.locked));
+    a.send({ t: 'action', kind: 'use' });
+    await a.waitFor('snapshot', (s) => s.busy?.kind === 'kick');
+    await a.waitFor(
+      'snapshot',
+      (s) => s.busy === null && s.events.some((e) => e.t === 'message'),
+      TUNING.items.kickTime * 1000 + 3000,
+    );
     a.close();
   });
 

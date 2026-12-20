@@ -1,26 +1,80 @@
+import { FURNITURE } from '../content/furniture.ts';
 import { TUNING } from '../content/tuning.ts';
-import { doorsOfRoom, roomAt, type Building, type DoorInfo } from '../world/building.ts';
+import type { Aabb } from '../world/collision.ts';
+import {
+  doorsOfRoom,
+  roomAt,
+  type Building,
+  type DoorInfo,
+  type FurnitureInfo,
+} from '../world/building.ts';
+import type { Vec3 } from '../util/math.ts';
 import { forwardOf, type MoverState } from './movement.ts';
+
+export type Target =
+  | { kind: 'door'; door: DoorInfo }
+  | { kind: 'furniture'; furniture: FurnitureInfo }
+  | { kind: 'floorItem'; itemId: number };
+
+/** Horizontal distance from p to the box, and whether the box centre is within the aim cone. */
+function aimAt(s: MoverState, box: Aabb): { dist: number; aimed: boolean; facing: number } {
+  const f = forwardOf(s.yaw);
+  const nx = Math.max(box.min.x, Math.min(s.pos.x, box.max.x));
+  const nz = Math.max(box.min.z, Math.min(s.pos.z, box.max.z));
+  const dist = Math.hypot(nx - s.pos.x, nz - s.pos.z);
+  const cx = (box.min.x + box.max.x) / 2 - s.pos.x;
+  const cz = (box.min.z + box.max.z) / 2 - s.pos.z;
+  const cl = Math.hypot(cx, cz);
+  const facing = cl < 1e-6 ? 1 : (cx * f.x + cz * f.z) / cl;
+  return { dist, aimed: facing >= TUNING.player.aimCone, facing };
+}
 
 /** The door a player at this state would use: in their room, within reach, roughly in front. */
 export function findDoorInReach(b: Building, s: MoverState): DoorInfo | null {
-  const f = forwardOf(s.yaw);
-  let best: DoorInfo | null = null;
-  let bestDist = Infinity;
-  for (const d of doorsOfRoom(b, roomAt(s.pos))) {
-    // Nearest point of the doorway to the player, horizontally.
-    const nx = Math.max(d.box.min.x, Math.min(s.pos.x, d.box.max.x));
-    const nz = Math.max(d.box.min.z, Math.min(s.pos.z, d.box.max.z));
-    const dist = Math.hypot(nx - s.pos.x, nz - s.pos.z);
-    if (dist > TUNING.player.reach || Math.abs(s.pos.y - d.box.min.y) > 1) continue;
-    const cx = (d.box.min.x + d.box.max.x) / 2 - s.pos.x;
-    const cz = (d.box.min.z + d.box.max.z) / 2 - s.pos.z;
-    const cl = Math.hypot(cx, cz) || 1;
-    if ((cx * f.x + cz * f.z) / cl < TUNING.player.aimCone) continue;
-    if (dist < bestDist) {
-      best = d;
-      bestDist = dist;
+  const t = findTarget(b, s, [], { doorsOnly: true });
+  return t?.kind === 'door' ? t.door : null;
+}
+
+/**
+ * What E would act on: the best-aimed door, container or floor item within reach.
+ * Same code on client (for the prompt) and server (to decide).
+ */
+export function findTarget(
+  b: Building,
+  s: MoverState,
+  floorItems: readonly { id: number; pos: Vec3 }[],
+  opts: { doorsOnly?: boolean } = {},
+): Target | null {
+  const room = roomAt(s.pos);
+  const reach = TUNING.player.reach;
+  let best: Target | null = null;
+  let bestScore = -Infinity;
+  const consider = (t: Target, box: Aabb) => {
+    if (box.max.y < s.pos.y - 0.5 || box.min.y > s.pos.y + TUNING.player.height + 0.3) return;
+    const a = aimAt(s, box);
+    if (a.dist > reach || !a.aimed) return;
+    // Prefer what you look at most directly, then what is closest.
+    const score = a.facing * 2 - a.dist;
+    if (score > bestScore) {
+      best = t;
+      bestScore = score;
     }
+  };
+  for (const d of doorsOfRoom(b, room)) consider({ kind: 'door', door: d }, d.box);
+  if (opts.doorsOnly) return best;
+  for (const f of b.furniture) {
+    if (f.room !== room || !FURNITURE[f.kind].container) continue;
+    consider({ kind: 'furniture', furniture: f }, f.box);
+  }
+  for (const it of floorItems) {
+    const r = 0.25;
+    consider(
+      { kind: 'floorItem', itemId: it.id },
+      {
+        min: { x: it.pos.x - r, y: it.pos.y, z: it.pos.z - r },
+        max: { x: it.pos.x + r, y: it.pos.y + 0.3, z: it.pos.z + r },
+      },
+    );
   }
   return best;
 }

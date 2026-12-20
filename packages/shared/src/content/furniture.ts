@@ -14,6 +14,8 @@ export interface FurnitureDef {
   chance: number;
   /** Placeholder colour until the art pass. */
   color: number;
+  /** Can hide items. 'safe' takes longer to open. */
+  container: false | 'plain' | 'safe';
 }
 
 export const FURNITURE = {
@@ -25,6 +27,7 @@ export const FURNITURE = {
     elevation: 0,
     chance: 0.6,
     color: 0x8b5a2b,
+    container: 'plain',
   },
   tv: {
     name: 'TV',
@@ -34,6 +37,7 @@ export const FURNITURE = {
     elevation: 0,
     chance: 0.4,
     color: 0x2b2b2b,
+    container: 'plain',
   },
   rug: {
     name: 'Rug',
@@ -43,6 +47,7 @@ export const FURNITURE = {
     elevation: 0,
     chance: 0.5,
     color: 0x7a1f2b,
+    container: false,
   },
   painting: {
     name: 'Painting',
@@ -52,6 +57,7 @@ export const FURNITURE = {
     elevation: 1.3,
     chance: 0.5,
     color: 0xc9a227,
+    container: 'safe',
   },
   outlet: {
     name: 'Outlet',
@@ -61,6 +67,7 @@ export const FURNITURE = {
     elevation: 0.3,
     chance: 0.5,
     color: 0xeeeeee,
+    container: false,
   },
 } as const satisfies Record<string, FurnitureDef>;
 

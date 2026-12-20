@@ -6,9 +6,15 @@ import { Match } from './match.ts';
 export class Lobby {
   private readonly matches = new Map<string, Match>();
 
-  create(solo: boolean): Match {
+  create(solo: boolean, seeds: { seed?: number; itemSeed?: number } = {}): Match {
     const code = this.newCode();
-    const match = new Match(code, solo, randomInt(2 ** 31), () => this.matches.delete(code));
+    const match = new Match(
+      code,
+      solo,
+      seeds.seed ?? randomInt(2 ** 31),
+      seeds.itemSeed ?? randomInt(2 ** 31),
+      () => this.matches.delete(code),
+    );
     this.matches.set(code, match);
     return match;
   }
