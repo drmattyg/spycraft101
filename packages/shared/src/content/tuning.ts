@@ -11,6 +11,10 @@ export const TUNING = {
     maxInputsPerTick: 6,
     /** Inputs buffered per player before old ones are dropped. */
     maxQueuedInputs: 30,
+    /** How long a dropped player's spy waits for them to rejoin. */
+    reconnectGraceMs: 60_000,
+    /** Remote players are drawn this far in the past, so there are snapshots either side. */
+    interpolationDelayMs: 100,
   },
   lobby: {
     codeLength: 4,

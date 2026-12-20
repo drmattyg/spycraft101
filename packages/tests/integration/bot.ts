@@ -40,13 +40,21 @@ export class Bot {
     });
   }
 
-  async connect(): Promise<void> {
+  token = '';
+
+  async connect(token?: string): Promise<void> {
     await new Promise<void>((res, rej) => {
       this.ws.once('open', () => res());
       this.ws.once('error', rej);
     });
-    this.send({ t: 'hello', protocol: PROTOCOL_VERSION });
-    await this.waitFor('welcome');
+    this.send({ t: 'hello', protocol: PROTOCOL_VERSION, ...(token ? { token } : {}) });
+    const w = await this.waitFor('welcome');
+    this.token = w.token;
+  }
+
+  /** Continue sequence numbers from where the server left off (after rejoining). */
+  set seqBase(n: number) {
+    this.seq = Math.max(this.seq, n);
   }
 
   send(msg: ClientMessage): void {

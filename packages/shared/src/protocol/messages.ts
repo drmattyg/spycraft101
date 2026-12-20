@@ -2,13 +2,15 @@ import type { AvatarId } from '../content/avatars.ts';
 import type { InputCommand, MoverState } from '../sim/movement.ts';
 import type { Vec3 } from '../util/math.ts';
 
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 // ---- Client to server ----
 
 export interface HelloMsg {
   t: 'hello';
   protocol: number;
+  /** Session token from an earlier welcome, to rejoin a match after a dropped connection. */
+  token?: string;
 }
 export interface CreateMatchMsg {
   t: 'createMatch';
@@ -48,6 +50,10 @@ export interface WelcomeMsg {
   t: 'welcome';
   playerId: string;
   build: string;
+  /** Keep this and send it in hello to rejoin. */
+  token: string;
+  /** True when this connection was reattached to a match in progress (matchStart follows). */
+  resumed: boolean;
 }
 export interface LobbyPlayer {
   id: string;
@@ -65,6 +71,8 @@ export interface MatchStartMsg {
   /** The building is generated from this on both sides (generateBuilding). */
   seed: number;
   you: { id: string; state: MoverState };
+  /** Last input seq applied for you (non-zero when rejoining). */
+  ackSeq: number;
 }
 export interface DoorState {
   id: number;

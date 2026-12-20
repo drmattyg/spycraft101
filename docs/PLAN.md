@@ -165,7 +165,7 @@ Tooling: Vite for the client, `tsx` or a plain `tsc` build for the server, Vites
 - Opponent: interpolated about 100 ms in the past.
 - Shooting: the client sends a fire request with its view time; the server keeps one second of position history and rewinds the target to that time before testing the shot.
 - Everything else (doors, items, traps, crafting, damage) is a request to the server and happens when the server says so. A short local animation covers the round trip.
-- Visibility filter: the opponent is included in your snapshot only when they are in your room, or in an adjacent room joined to yours by an open door. Sounds are sent as events with a room and loudness, and the server decides who hears them.
+- Visibility filter: the opponent is included in your snapshot only when they are in your room, in an adjacent room joined to yours by an open door, or in the room above or below through a ladder hatch (added in phase 1.2, since hatches are always open). Sounds are sent as events with a room and loudness, and the server decides who hears them.
 - Lobby: create match returns a 4-letter code and a link (`/?m=ABCD`). Options at creation: timer off or N minutes. Each player picks an avatar. The match starts when both are ready, or immediately in solo practice.
 - Reconnect: a session token in local storage lets a dropped player rejoin within 60 s. The match pauses for nobody; the absent player just stands there.
 

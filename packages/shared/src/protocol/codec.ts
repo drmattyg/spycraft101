@@ -30,7 +30,10 @@ export function decodeClientMessage(data: string): ClientMessage | null {
   if (!isObj(raw)) return null;
   switch (raw.t) {
     case 'hello':
-      return typeof raw.protocol === 'number' ? { t: 'hello', protocol: raw.protocol } : null;
+      if (typeof raw.protocol !== 'number') return null;
+      return typeof raw.token === 'string' && raw.token.length <= 64
+        ? { t: 'hello', protocol: raw.protocol, token: raw.token }
+        : { t: 'hello', protocol: raw.protocol };
     case 'createMatch':
       return isAvatarId(raw.avatar)
         ? { t: 'createMatch', avatar: raw.avatar, solo: raw.solo === true }

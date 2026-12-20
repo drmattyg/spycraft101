@@ -85,28 +85,54 @@ export function startServer(opts: ServerOptions): Promise<RunningServer> {
 
   const wss = new WebSocketServer({ server: http, path: '/ws', maxPayload: 64 * 1024 });
 
+  /** Session token -> the player it belongs to and their match, so a dropped player can rejoin. */
+  const sessions = new Map<string, { playerId: string; match: Match | null }>();
+
   wss.on('connection', (ws: WebSocket) => {
+    let session: { playerId: string; match: Match | null } | null = null;
     const link: PlayerLink = {
-      id: randomUUID().slice(0, 8),
+      get id() {
+        return session?.playerId ?? '';
+      },
       send(msg: ServerMessage) {
         if (ws.readyState === WebSocket.OPEN) ws.send(encode(msg));
       },
     };
-    let match: Match | null = null;
 
     const handle = (msg: ClientMessage): void => {
-      switch (msg.t) {
-        case 'hello':
-          if (msg.protocol !== PROTOCOL_VERSION) {
-            link.send({ t: 'error', message: 'Game was updated. Reload the page.' });
-            return;
-          }
-          link.send({ t: 'welcome', playerId: link.id, build });
+      if (msg.t === 'hello') {
+        if (msg.protocol !== PROTOCOL_VERSION) {
+          link.send({ t: 'error', message: 'Game was updated. Reload the page.' });
           return;
+        }
+        if (session) return;
+        const old = msg.token ? sessions.get(msg.token) : undefined;
+        if (msg.token && old?.match?.isDisconnected(old.playerId)) {
+          session = old;
+          link.send({
+            t: 'welcome',
+            playerId: old.playerId,
+            build,
+            token: msg.token,
+            resumed: true,
+          });
+          old.match.reconnect(old.playerId, link);
+          return;
+        }
+        const token = randomUUID();
+        session = { playerId: randomUUID().slice(0, 8), match: null };
+        sessions.set(token, session);
+        link.send({ t: 'welcome', playerId: session.playerId, build, token, resumed: false });
+        return;
+      }
+      if (!session) return;
+      const s = session;
+      const match = s.match?.phase === 'closed' ? null : s.match;
+      switch (msg.t) {
         case 'createMatch':
           if (match) return;
-          match = lobby.create(msg.solo);
-          match.add(link, msg.avatar);
+          s.match = lobby.create(msg.solo);
+          s.match.add(link, msg.avatar);
           return;
         case 'joinMatch': {
           if (match) return;
@@ -116,18 +142,18 @@ export function startServer(opts: ServerOptions): Promise<RunningServer> {
           } else if (!m.add(link, msg.avatar)) {
             link.send({ t: 'error', message: `Match ${msg.code} is full or already started.` });
           } else {
-            match = m;
+            s.match = m;
           }
           return;
         }
         case 'ready':
-          match?.setReady(link.id);
+          match?.setReady(s.playerId);
           return;
         case 'input':
-          match?.queueInputs(link.id, msg.cmds);
+          match?.queueInputs(s.playerId, msg.cmds);
           return;
         case 'action':
-          match?.action(link.id, msg.kind);
+          match?.action(s.playerId, msg.kind);
           return;
         case 'ping':
           link.send({ t: 'pong', clientTime: msg.clientTime, serverTime: Date.now() });
@@ -139,8 +165,22 @@ export function startServer(opts: ServerOptions): Promise<RunningServer> {
       const msg = decodeClientMessage(data.toString());
       if (msg) handle(msg);
     });
-    ws.on('close', () => match?.remove(link.id));
+    ws.on('close', () => {
+      if (!session?.match) return;
+      session.match.disconnect(session.playerId);
+      if (!session.match.players.has(session.playerId)) session.match = null;
+    });
   });
+
+  // Forget sessions whose match has ended or never started.
+  const sweep = setInterval(() => {
+    for (const [token, s] of sessions) {
+      if (!s.match || s.match.phase === 'closed' || !s.match.players.has(s.playerId)) {
+        sessions.delete(token);
+      }
+    }
+  }, 60_000);
+  sweep.unref();
 
   return new Promise((resolveStart) => {
     http.listen(opts.port, () => {
@@ -151,6 +191,7 @@ export function startServer(opts: ServerOptions): Promise<RunningServer> {
         lobby,
         close: () =>
           new Promise<void>((done) => {
+            clearInterval(sweep);
             lobby.closeAll();
             for (const c of wss.clients) c.terminate();
             wss.close();

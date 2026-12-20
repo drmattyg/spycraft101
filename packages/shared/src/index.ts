@@ -7,5 +7,7 @@ export * from './content/furniture.ts';
 export * from './world/building.ts';
 export * from './sim/movement.ts';
 export * from './sim/interact.ts';
+export * from './net/prediction.ts';
+export * from './net/interpolation.ts';
 export * from './protocol/messages.ts';
 export * from './protocol/codec.ts';
