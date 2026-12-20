@@ -67,6 +67,16 @@ export const TUNING = {
     /** Chance each door starts the match locked. */
     initiallyLockedChance: 0.1,
   },
+  combat: {
+    maxHp: 100,
+    respawnSeconds: 10,
+    /** How far back the server will rewind targets for a shot (lag compensation). */
+    maxRewindSeconds: 1,
+    /** Hitscan rays start at eye height. */
+    rayHeight: 1.55,
+    /** Seconds to reload from an ammo box. */
+    reloadSeconds: 1.2,
+  },
   player: {
     radius: 0.35,
     height: 1.7,

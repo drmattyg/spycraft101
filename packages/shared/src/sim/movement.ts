@@ -16,6 +16,11 @@ export interface InputCommand {
   pitch: number;
   /** Bit flags, see BUTTON. */
   buttons: number;
+  /**
+   * Server tick (fractional) the client was showing other players at, for lag
+   * compensation when firing. Optional; defaults to "now".
+   */
+  viewTick?: number;
 }
 
 export const BUTTON = {
@@ -51,6 +56,7 @@ export function sanitizeInput(raw: Partial<InputCommand>): InputCommand {
     yaw: wrapAngle(finiteOr(raw.yaw, 0)),
     pitch: 0,
     buttons: Math.floor(finiteOr(raw.buttons, 0)) & 0xff,
+    ...(raw.viewTick !== undefined ? { viewTick: finiteOr(raw.viewTick, 0) } : {}),
   };
 }
 

@@ -4,6 +4,7 @@ import {
   FURNITURE,
   ITEMS,
   ROOF_INDEX,
+  WEAPONS,
   TUNING,
   type Aabb,
   type Building,
@@ -11,6 +12,7 @@ import {
   type EntityState,
   type ItemKind,
   type Vec3,
+  type WeaponKind,
 } from '@spycraft/shared';
 
 /** Vertical resolution the scene renders at before being scaled up, for the retro look. */
@@ -50,6 +52,11 @@ export class GameScene {
   private roomGroups: THREE.Group[] = [];
   private doors: DoorView[] = [];
   private floorItemMeshes = new Map<number, THREE.Mesh>();
+  private bagMeshes = new Map<number, THREE.Mesh>();
+  private tracers: { line: THREE.Line; until: number }[] = [];
+  private viewModel = new THREE.Group();
+  private viewWeapon: WeaponKind | null = null;
+  private recoil = 0;
   private building: Building | null = null;
   private mats = new Map<number, THREE.Material>();
   private fog = new THREE.Fog(COLORS.dark, 8, 26);
@@ -69,6 +76,68 @@ export class GameScene {
     this.scene.add(sun);
     this.resize();
     window.addEventListener('resize', () => this.resize());
+    this.camera.add(this.viewModel);
+    this.scene.add(this.camera);
+  }
+
+  /** Shows the held weapon at the bottom right of the view. */
+  setViewModel(kind: WeaponKind): void {
+    if (kind === this.viewWeapon) return;
+    this.viewWeapon = kind;
+    this.viewModel.clear();
+    const m = this.mat(WEAPONS[kind].color);
+    const add = (w: number, h: number, d: number, x: number, y: number, z: number) => {
+      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
+      mesh.position.set(x, y, z);
+      this.viewModel.add(mesh);
+    };
+    if (kind === 'fists') {
+      add(0.05, 0.05, 0.07, 0.17, -0.2, -0.5);
+      add(0.05, 0.05, 0.07, -0.17, -0.2, -0.5);
+    } else if (kind === 'pipe') {
+      add(0.035, 0.035, 0.6, 0.22, -0.2, -0.55);
+    } else {
+      const long = kind === 'shotgun' ? 0.55 : kind === 'revolver' ? 0.28 : 0.22;
+      add(0.05, 0.07, long, 0.2, -0.17, -0.35 - long / 2);
+      add(0.04, 0.1, 0.05, 0.2, -0.24, -0.37);
+    }
+  }
+
+  /** Kicks the view model back after an attack. */
+  recoilKick(): void {
+    this.recoil = 1;
+  }
+
+  addTracer(from: Vec3, to: Vec3, color = 0xfff2a0): void {
+    const geo = new THREE.BufferGeometry().setFromPoints([
+      new THREE.Vector3(from.x, from.y, from.z),
+      new THREE.Vector3(to.x, to.y, to.z),
+    ]);
+    const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color }));
+    this.scene.add(line);
+    this.tracers.push({ line, until: performance.now() + 90 });
+  }
+
+  /** Dropped bags of dead players. */
+  setBags(bags: { id: number; pos: Vec3 }[]): void {
+    const seen = new Set<number>();
+    for (const b of bags) {
+      seen.add(b.id);
+      if (this.bagMeshes.has(b.id)) continue;
+      const m = boxMesh(
+        { min: { x: -0.35, y: 0, z: -0.2 }, max: { x: 0.35, y: 0.3, z: 0.2 } },
+        this.mat(0x2f4f2f),
+      );
+      m.position.set(b.pos.x, b.pos.y, b.pos.z);
+      this.scene.add(m);
+      this.bagMeshes.set(b.id, m);
+    }
+    for (const [id, m] of this.bagMeshes) {
+      if (!seen.has(id)) {
+        this.scene.remove(m);
+        this.bagMeshes.delete(id);
+      }
+    }
   }
 
   private mat(color: number, unlit = false): THREE.Material {
@@ -291,6 +360,9 @@ export class GameScene {
       }
       g.position.lerp(new THREE.Vector3(e.pos.x, e.pos.y, e.pos.z), k);
       g.rotation.y = e.yaw;
+      // Dead: lying on the floor.
+      g.rotation.x = e.dead ? -Math.PI / 2 : 0;
+      if (e.dead) g.position.y = e.pos.y + TUNING.player.radius;
     }
     for (const [id, g] of this.others) {
       if (!seen.has(id)) {
@@ -301,6 +373,16 @@ export class GameScene {
   }
 
   render(eye: Vec3, yaw: number): void {
+    const now = performance.now();
+    this.tracers = this.tracers.filter((t) => {
+      if (t.until > now) return true;
+      this.scene.remove(t.line);
+      t.line.geometry.dispose();
+      return false;
+    });
+    this.recoil *= 0.82;
+    this.viewModel.position.set(0, this.recoil * 0.03, this.recoil * 0.08);
+    this.viewModel.rotation.x = this.recoil * 0.25;
     this.camera.position.set(eye.x, eye.y + TUNING.player.eyeHeight, eye.z);
     this.camera.rotation.set(0, yaw, 0, 'YXZ');
     this.renderer.render(this.scene, this.camera);

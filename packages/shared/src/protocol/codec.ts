@@ -58,7 +58,12 @@ export function decodeClientMessage(data: string): ClientMessage | null {
       return { t: 'input', cmds };
     }
     case 'action':
-      return raw.kind === 'use' || raw.kind === 'useKey' ? { t: 'action', kind: raw.kind } : null;
+      if (raw.kind === 'use' || raw.kind === 'useKey') return { t: 'action', kind: raw.kind };
+      if (raw.kind === 'equip') {
+        const itemId = Number.isInteger(raw.itemId) ? (raw.itemId as number) : null;
+        return { t: 'action', kind: 'equip', itemId };
+      }
+      return null;
     case 'ping':
       return typeof raw.clientTime === 'number' ? { t: 'ping', clientTime: raw.clientTime } : null;
     default:

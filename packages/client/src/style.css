@@ -169,3 +169,24 @@ input {
   pointer-events: none;
   text-shadow: 1px 1px 0 #000;
 }
+.crosshair.hit {
+  background: #ff3b30;
+  transform: scale(2);
+}
+#flash {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.35s ease-out;
+}
+#death {
+  position: fixed;
+  top: 35%;
+  width: 100%;
+  text-align: center;
+  font-size: 28px;
+  color: #ff6b5b;
+  text-shadow: 2px 2px 0 #000;
+  pointer-events: none;
+}

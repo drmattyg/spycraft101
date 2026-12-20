@@ -9,6 +9,8 @@ export * from './sim/movement.ts';
 export * from './sim/interact.ts';
 export * from './sim/items.ts';
 export * from './sim/match-sim.ts';
+export * from './sim/combat.ts';
+export * from './content/weapons.ts';
 export * from './content/items.ts';
 export * from './net/prediction.ts';
 export * from './net/interpolation.ts';

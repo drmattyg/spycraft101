@@ -14,7 +14,8 @@ import { forwardOf, type MoverState } from './movement.ts';
 export type Target =
   | { kind: 'door'; door: DoorInfo }
   | { kind: 'furniture'; furniture: FurnitureInfo }
-  | { kind: 'floorItem'; itemId: number };
+  | { kind: 'floorItem'; itemId: number }
+  | { kind: 'bag'; bagId: number };
 
 /** Horizontal distance from p to the box, and whether the box centre is within the aim cone. */
 function aimAt(s: MoverState, box: Aabb): { dist: number; aimed: boolean; facing: number } {
@@ -43,7 +44,7 @@ export function findTarget(
   b: Building,
   s: MoverState,
   floorItems: readonly { id: number; pos: Vec3 }[],
-  opts: { doorsOnly?: boolean } = {},
+  opts: { doorsOnly?: boolean; bags?: readonly { id: number; pos: Vec3 }[] } = {},
 ): Target | null {
   const room = roomAt(s.pos);
   const reach = TUNING.player.reach;
@@ -73,6 +74,16 @@ export function findTarget(
       {
         min: { x: it.pos.x - r, y: it.pos.y, z: it.pos.z - r },
         max: { x: it.pos.x + r, y: it.pos.y + 0.3, z: it.pos.z + r },
+      },
+    );
+  }
+  for (const bag of opts.bags ?? []) {
+    const r = 0.35;
+    consider(
+      { kind: 'bag', bagId: bag.id },
+      {
+        min: { x: bag.pos.x - r, y: bag.pos.y, z: bag.pos.z - r },
+        max: { x: bag.pos.x + r, y: bag.pos.y + 0.4, z: bag.pos.z + r },
       },
     );
   }

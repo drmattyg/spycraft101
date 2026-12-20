@@ -8,6 +8,10 @@ import {
   type InputCommand,
   type MoverState,
   type ServerMessage,
+  doorsOfRoom,
+  roomAt,
+  type Building,
+  type DoorInfo,
 } from '@spycraft/shared';
 
 /** Scripted WebSocket client used by integration tests. Optional artificial latency each way. */
@@ -125,6 +129,66 @@ export class Bot {
   async face(x: number, z: number): Promise<void> {
     const s = this.state!;
     await this.move(4, { yaw: Math.atan2(-(x - s.pos.x), -(z - s.pos.z)) });
+  }
+
+  /** Latest snapshot, if any. */
+  get snapshot(): Extract<ServerMessage, { t: 'snapshot' }> | null {
+    for (let i = this.messages.length - 1; i >= 0; i--) {
+      const m = this.messages[i]!;
+      if (m.t === 'snapshot') return m;
+    }
+    return null;
+  }
+
+  /**
+   * Walks room to room along doors on the current floor to reach `target`,
+   * opening closed doors and kicking locked ones on the way.
+   */
+  async travelTo(b: Building, target: number): Promise<void> {
+    const start = roomAt(this.state!.pos);
+    const prev = new Map<number, { room: number; door: DoorInfo }>();
+    const queue = [start];
+    const seen = new Set([start]);
+    while (queue.length) {
+      const r = queue.shift()!;
+      for (const d of doorsOfRoom(b, r)) {
+        const next = d.a === r ? d.b : d.a;
+        if (seen.has(next)) continue;
+        seen.add(next);
+        prev.set(next, { room: r, door: d });
+        queue.push(next);
+      }
+    }
+    const path: { room: number; door: DoorInfo }[] = [];
+    for (let r = target; r !== start;) {
+      const step = prev.get(r);
+      if (!step) throw new Error(`no route from ${start} to ${target}`);
+      path.unshift(step);
+      r = step.room;
+    }
+    for (const { room, door } of path) await this.passDoor(b, door, room);
+  }
+
+  private async passDoor(b: Building, door: DoorInfo, from: number): Promise<void> {
+    const c = {
+      x: (door.box.min.x + door.box.max.x) / 2,
+      z: (door.box.min.z + door.box.max.z) / 2,
+    };
+    const rb = b.rooms[from]!.bounds;
+    const rc = { x: (rb.min.x + rb.max.x) / 2, z: (rb.min.z + rb.max.z) / 2 };
+    const inward =
+      door.along === 'x' ? { x: 0, z: Math.sign(rc.z - c.z) } : { x: Math.sign(rc.x - c.x), z: 0 };
+    await this.walkTo(rc.x, rc.z, 0.5);
+    await this.walkTo(c.x + inward.x * 1.2, c.z + inward.z * 1.2, 0.2);
+    await this.face(c.x, c.z);
+    for (let tries = 0; tries < 60; tries++) {
+      const d = this.snapshot?.doors.find((x) => x.id === door.id);
+      if (d && (d.open || d.broken)) break;
+      this.send({ t: 'action', kind: 'use' });
+      // A kick takes a second; opening shows up in the next snapshot or two.
+      await new Promise((r) => setTimeout(r, d?.locked ? 1300 : 300));
+    }
+    await this.walkTo(c.x - inward.x * 1.5, c.z - inward.z * 1.5, 0.3);
   }
 
   get lastSeq(): number {

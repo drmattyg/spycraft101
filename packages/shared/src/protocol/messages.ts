@@ -1,9 +1,10 @@
 import type { AvatarId } from '../content/avatars.ts';
 import type { Item, ItemKind } from '../content/items.ts';
+import type { WeaponKind } from '../content/weapons.ts';
 import type { InputCommand, MoverState } from '../sim/movement.ts';
 import type { Vec3 } from '../util/math.ts';
 
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 
 // ---- Client to server ----
 
@@ -35,10 +36,12 @@ export interface InputMsg {
   cmds: InputCommand[];
 }
 /** Discrete requests. The server decides what they hit, from its own copy of your position and aim. */
-export type ActionKind = 'use' | 'useKey';
+export type ActionKind = 'use' | 'useKey' | 'equip';
 export interface ActionMsg {
   t: 'action';
   kind: ActionKind;
+  /** For equip: the weapon item to hold, or null for fists. */
+  itemId?: number | null;
 }
 export interface PingMsg {
   t: 'ping';
@@ -93,13 +96,39 @@ export interface FloorItemState {
   pos: Vec3;
 }
 
-export type SoundKind = 'kick' | 'doorBreak';
+export type SoundKind = 'kick' | 'doorBreak' | 'gunshot' | 'punch';
 
 export type GameEvent =
   | { t: 'message'; text: string }
   /** room is the room the sound came from (-1 if unknown). */
   | { t: 'sound'; sound: SoundKind; room: number }
-  | { t: 'searched'; furnitureId: number; found: ItemKind[] };
+  /** furnitureId is -1 for a dropped bag. */
+  | { t: 'searched'; furnitureId: number; found: ItemKind[] }
+  /** A shot you can see, for tracers and muzzle flashes. */
+  | { t: 'shot'; by: string; weapon: WeaponKind; from: Vec3; to: Vec3 }
+  /** You took damage; fromYaw is the direction it came from. */
+  | { t: 'hurt'; amount: number; fromYaw: number }
+  /** Your attack landed. */
+  | { t: 'hitConfirm'; amount: number }
+  | { t: 'died'; by: string | null }
+  | { t: 'killed'; victim: string }
+  | { t: 'respawned' };
+
+/** A dead player's dropped bag, where you can see it. Contents stay hidden until searched. */
+export interface BagState {
+  id: number;
+  pos: Vec3;
+}
+
+/** Your own status. */
+export interface SelfStatus {
+  hp: number;
+  dead: boolean;
+  /** Seconds until respawn while dead. */
+  respawnIn: number;
+  /** Item id of the held weapon, null for fists. */
+  equipped: number | null;
+}
 
 export type BusyKind = 'search' | 'safe' | 'kick';
 export interface EntityState {
@@ -107,6 +136,8 @@ export interface EntityState {
   avatar: AvatarId;
   pos: Vec3;
   yaw: number;
+  dead: boolean;
+  weapon: WeaponKind;
 }
 export interface SnapshotMsg {
   t: 'snapshot';
@@ -125,6 +156,8 @@ export interface SnapshotMsg {
   busy: { kind: BusyKind; progress: number } | null;
   /** Things that happened to you since the last snapshot. */
   events: GameEvent[];
+  me: SelfStatus;
+  bags: BagState[];
 }
 export interface ErrorMsg {
   t: 'error';

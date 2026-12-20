@@ -86,9 +86,17 @@ test('two players join, move, open a door, and use the map', async ({ browser })
   await a.waitForTimeout(400);
   await a.keyboard.up('KeyW');
 
+  // Punch the air (J fires without pointer lock); the HUD shows health and weapon.
+  await expect(a.locator('#hud')).toContainText('HP 100');
+  await expect(a.locator('#hud')).toContainText('Fists');
+  await a.keyboard.down('KeyJ');
+  await a.waitForTimeout(60);
+  await a.screenshot({ path: `${SHOTS}/5-punch.png` });
+  await a.keyboard.up('KeyJ');
+
   // Map shows both visited rooms.
   expect((await state(a)).visited).toEqual(expect.arrayContaining([home, (await state(a)).room]));
   await a.keyboard.press('KeyM');
   await expect(a.locator('#map')).toBeVisible();
-  await a.screenshot({ path: `${SHOTS}/5-map.png` });
+  await a.screenshot({ path: `${SHOTS}/6-map.png` });
 });
