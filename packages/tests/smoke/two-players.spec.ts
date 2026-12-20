@@ -99,4 +99,14 @@ test('two players join, move, open a door, and use the map', async ({ browser })
   await a.keyboard.press('KeyM');
   await expect(a.locator('#map')).toBeVisible();
   await a.screenshot({ path: `${SHOTS}/6-map.png` });
+  await a.keyboard.press('KeyM');
+
+  // Crafting panel lists the recipes and what is missing.
+  await a.keyboard.press('Tab');
+  await expect(a.locator('#craft')).toBeVisible();
+  await expect(a.locator('#craft')).toContainText('Door gun');
+  await expect(a.locator('#craft')).toContainText('Missing: String, Revolver');
+  await a.screenshot({ path: `${SHOTS}/7-crafting.png` });
+  await a.keyboard.press('Tab');
+  await expect(a.locator('#craft')).toBeHidden();
 });

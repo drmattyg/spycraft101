@@ -8,7 +8,12 @@ import {
   BUTTON,
   FURNITURE,
   ITEMS,
+  RECIPES,
+  TRAPS,
   WEAPONS,
+  findFurniture,
+  missingFor,
+  trapOfItem,
   weaponOfItem,
   findTarget,
   generateBuilding,
@@ -25,6 +30,7 @@ import {
   type BagState,
   type Item,
   type SelfStatus,
+  type TrapState,
   type WeaponKind,
   type MoverState,
   type SnapshotMsg,
@@ -167,7 +173,17 @@ const doorStates: (DoorState | undefined)[] = [];
 let inventory: Item[] = [];
 let floorItems: FloorItemState[] = [];
 let busy: SnapshotMsg['busy'] = null;
-let me: SelfStatus = { hp: TUNING.combat.maxHp, dead: false, respawnIn: 0, equipped: null };
+let me: SelfStatus = {
+  hp: TUNING.combat.maxHp,
+  dead: false,
+  respawnIn: 0,
+  equipped: null,
+  snared: 0,
+  placing: null,
+};
+let traps: TrapState[] = [];
+/** Trap item T places next; falls back to the first trap in your bag. */
+let selectedTrap: number | null = null;
 let bags: BagState[] = [];
 /** Local guess at weapon cooldown, only for instant recoil feedback. */
 let localCooldown = 0;
@@ -212,7 +228,7 @@ function startMatch(seed: number, state: MoverState, ackSeq: number): void {
   hint = Object.assign(document.createElement('div'), {
     className: 'hint',
     textContent:
-      'Click to look around. Click to fire. WASD move, Space jump, E use/search, F lock with a key, 1-5 weapons, M map.',
+      'Click to look around. Click to fire. WASD move, Space jump, E use/search, F lock with a key, 1-5 weapons, M map, Tab crafting, T place trap, G scanner.',
   });
   document.body.append(hint);
   lastFrame = performance.now();
@@ -233,6 +249,7 @@ function onSnapshot(s: SnapshotMsg): void {
   busy = s.busy;
   me = s.me;
   bags = s.bags;
+  traps = s.traps;
   for (const e of s.events) onEvent(e);
   const before = predictor.state.pos;
   const after = predictor.reconcile(s.you, s.ackSeq).pos;
@@ -336,6 +353,8 @@ const SOUND_TEXT = {
   doorBreak: (w: string) => `CRASH! A door gave way on ${w}.`,
   gunshot: (w: string) => `Gunshot on ${w}!`,
   punch: () => 'You hear a scuffle nearby.',
+  arming: (w: string) => `Faint clicking and scraping on ${w}…`,
+  snap: (w: string) => `SNAP! A trap went off on ${w}.`,
 };
 
 function onEvent(e: GameEvent): void {
@@ -386,7 +405,31 @@ function equipSlot(n: number): void {
   if (n < slots.length) socket.send({ t: 'action', kind: 'equip', itemId: slots[n]?.id ?? null });
 }
 
+/** The trap item T will place. */
+function trapItem(): Item | undefined {
+  if (me.placing) return inventory.find((i) => i.id === me.placing!.itemId);
+  const sel = inventory.find((i) => i.id === selectedTrap);
+  return sel ?? inventory.find((i) => trapOfItem(i.kind));
+}
+
+function placePrompt(b: Building, mover: MoverState): string | null {
+  if (me.placing) {
+    const f = findFurniture(b, mover, 'any');
+    return f && f.kind !== 'rug'
+      ? `[T] mount the gun on the ${FURNITURE[f.kind].name.toLowerCase()}  [X] cancel`
+      : 'Door gun: aim at furniture in this room to mount the gun  [X] cancel';
+  }
+  const t = trapItem();
+  const kind = t && trapOfItem(t.kind);
+  if (!kind) return null;
+  if (kind === 'snap' && findFurniture(b, mover, TRAPS.snap.anchors))
+    return '[T] hide the snap trap under this rug';
+  return null;
+}
+
 function promptFor(b: Building, mover: MoverState): string {
+  const place = placePrompt(b, mover);
+  if (place) return place;
   const t = findTarget(b, mover, floorItems, { bags });
   const hasKey = inventory.some((i) => i.kind === 'key');
   if (!t) return '';
@@ -407,7 +450,71 @@ function promptFor(b: Building, mover: MoverState): string {
   if (d?.broken) return 'Smashed door';
   const key = hasKey && !d?.open ? `  [F] ${d?.locked ? 'unlock' : 'lock'} with key` : '';
   if (d?.locked) return `[E] kick the locked door (loud)${key}`;
-  return `[E] ${d?.open ? 'close' : 'open'} door${key}`;
+  const ti = trapItem();
+  const rig = ti && trapOfItem(ti.kind) === 'doorGun' && !d?.open ? '  [T] rig the door gun' : '';
+  return `[E] ${d?.open ? 'close' : 'open'} door${key}${rig}`;
+}
+
+const craftPanel = document.createElement('div');
+craftPanel.id = 'craft';
+craftPanel.hidden = true;
+document.body.append(craftPanel);
+let craftKey = '';
+
+function toggleCraft(): void {
+  craftPanel.hidden = !craftPanel.hidden;
+  craftKey = '';
+  if (!craftPanel.hidden) document.exitPointerLock?.();
+}
+
+function craft(recipe: string): void {
+  socket.send({ t: 'action', kind: 'craft', recipe });
+}
+
+/** Rebuilds the crafting panel when your bag changes. */
+function drawCraft(): void {
+  const key = JSON.stringify([inventory, selectedTrap]);
+  if (craftPanel.hidden || key === craftKey) return;
+  craftKey = key;
+  const el = (tag: string, text = '', cls = '') =>
+    Object.assign(document.createElement(tag), { textContent: text, className: cls });
+  const rows: HTMLElement[] = [el('h2', 'Crafting  (Tab to close)')];
+  RECIPES.forEach((r, n) => {
+    const missing = missingFor(r, inventory);
+    const row = el('div', '', `recipe${missing.length ? '' : ' ready'}`);
+    const needs = r.needs.map((x) => `${x.count > 1 ? `${x.count}× ` : ''}${ITEMS[x.kind].name}`);
+    const trap = trapOfItem(r.makes);
+    row.append(
+      el('b', `[${n + 1}] ${r.name}`),
+      el('div', `Needs: ${needs.join(' + ')}`),
+      el('div', trap ? TRAPS[trap].blurb : '', 'blurb'),
+    );
+    if (missing.length)
+      row.append(
+        el('div', `Missing: ${missing.map((m) => ITEMS[m.kind].name).join(', ')}`, 'missing'),
+      );
+    const btn = el('button', 'Craft') as HTMLButtonElement;
+    btn.disabled = missing.length > 0;
+    btn.addEventListener('click', () => craft(r.id));
+    row.append(btn);
+    rows.push(row);
+  });
+  const ready = inventory.filter((i) => trapOfItem(i.kind));
+  rows.push(el('h3', 'Traps in your bag  (T places the selected one)'));
+  if (!ready.length) rows.push(el('div', 'None yet.'));
+  const current = trapItem();
+  for (const it of ready) {
+    const btn = el(
+      'button',
+      `${ITEMS[it.kind].name}${it.id === current?.id ? '  ✓ selected' : ''}`,
+    ) as HTMLButtonElement;
+    btn.addEventListener('click', () => {
+      selectedTrap = it.id;
+      craftKey = '';
+    });
+    rows.push(btn);
+  }
+  craftPanel.replaceChildren(...rows);
 }
 
 function inventoryLine(): string {
@@ -420,10 +527,33 @@ function inventoryLine(): string {
   );
 }
 
+const BUSY_TEXT = {
+  kick: 'Kicking',
+  safe: 'Cracking the safe',
+  search: 'Searching',
+  arm: 'Arming the trap (hold still)',
+};
+
 function frame(now: number): void {
   const dt = Math.min(now - lastFrame, 250);
   lastFrame = now;
   for (const p of input.poll(dt / 1000)) {
+    if (p === 'craft') toggleCraft();
+    if (p === 'placeTrap') {
+      const t = trapItem();
+      if (t) socket.send({ t: 'action', kind: 'placeTrap', itemId: t.id });
+      else say('No trap in your bag. Press Tab to craft one.');
+    }
+    if (p === 'scanner') socket.send({ t: 'action', kind: 'useScanner' });
+    if (p === 'cancel') {
+      if (me.placing) socket.send({ t: 'action', kind: 'cancelPlacement' });
+      if (!craftPanel.hidden) toggleCraft();
+    }
+    if (p.startsWith('slot') && !craftPanel.hidden) {
+      const r = RECIPES[Number(p.slice(4)) - 1];
+      if (r) craft(r.id);
+      continue;
+    }
     if (p === 'use') socket.send({ t: 'action', kind: 'use' });
     if (p === 'useKey') socket.send({ t: 'action', kind: 'useKey' });
     if (p.startsWith('slot')) equipSlot(Number(p.slice(4)) - 1);
@@ -445,13 +575,15 @@ function frame(now: number): void {
     acc -= STEP_MS;
     if (!playing || !predictor) continue;
     const a = input.actions;
+    // The server holds you still while snared; predict the same.
+    const stuck = me.snared > 0;
     const cmd: InputCommand = {
       seq: ++seq,
-      moveX: a.moveX,
-      moveZ: a.moveZ,
+      moveX: stuck ? 0 : a.moveX,
+      moveZ: stuck ? 0 : a.moveZ,
       yaw: a.yaw,
       pitch: 0,
-      buttons: a.buttons,
+      buttons: stuck ? a.buttons & ~BUTTON.jump : a.buttons,
       ...(a.buttons & BUTTON.fire ? { viewTick } : {}),
     };
     if (a.buttons & BUTTON.fire && localCooldown <= 0 && !me.dead) {
@@ -488,9 +620,9 @@ function frame(now: number): void {
   const ammo = heldItem?.uses !== undefined ? ` (${heldItem.uses})` : '';
   hud.textContent =
     `${roomLabel(b, room)}  ping ${ping}ms${lag}\n` +
-    `HP ${me.hp}   ${WEAPONS[held].name}${ammo}   [1-5/Q switch]\n${inventoryLine()}`;
+    `HP ${me.hp}${me.snared > 0 ? '  SNARED' : ''}   ${WEAPONS[held].name}${ammo}   [1-5/Q switch]\n${inventoryLine()}`;
   const label = busy
-    ? `${busy.kind === 'kick' ? 'Kicking' : busy.kind === 'safe' ? 'Cracking the safe' : 'Searching'}… ${Math.round(busy.progress * 100)}%`
+    ? `${BUSY_TEXT[busy.kind]}… ${Math.round(busy.progress * 100)}%`
     : promptFor(b, { ...mover, yaw: input.actions.yaw });
   if (prompt.textContent !== label) prompt.textContent = label;
   prompt.style.setProperty('--progress', busy ? String(busy.progress) : '0');
@@ -512,6 +644,8 @@ function frame(now: number): void {
       });
   }
   scene?.setBags(bags);
+  scene?.setTraps(traps);
+  drawCraft();
   scene?.setViewModel(heldKind());
   deathPanel.hidden = !me.dead;
   if (me.dead) deathPanel.textContent = `You are dead. Respawning in ${Math.ceil(me.respawnIn)}…`;

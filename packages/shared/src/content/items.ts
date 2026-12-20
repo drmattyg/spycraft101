@@ -16,6 +16,14 @@ export const ITEMS = {
   shotgun: { name: 'Shotgun', uses: 6, color: 0x6b3a1e },
   /** Reloads the gun you are holding when it runs dry. */
   ammo: { name: 'Ammo box', color: 0x4a6b30 },
+  // Trap components.
+  string: { name: 'String', color: 0xe8e4d8 },
+  springSnap: { name: 'Spring snap', color: 0x9a9aa0 },
+  // Crafted traps, ready to place.
+  doorGunTrap: { name: 'Door-gun trap', color: 0xb03020 },
+  snapTrap: { name: 'Snap trap', color: 0xb03020 },
+  /** Reveals traps in your room for a few seconds. */
+  scanner: { name: 'Trap scanner', uses: 3, color: 0x30a0c0 },
 } as const satisfies Record<string, ItemDef>;
 
 export type ItemKind = keyof typeof ITEMS;
@@ -40,4 +48,7 @@ export const ITEM_SPAWNS: { kind: ItemKind; count: number }[] = [
   { kind: 'revolver', count: 2 },
   { kind: 'shotgun', count: 1 },
   { kind: 'ammo', count: 6 },
+  { kind: 'string', count: 3 },
+  { kind: 'springSnap', count: 3 },
+  { kind: 'scanner', count: 2 },
 ];

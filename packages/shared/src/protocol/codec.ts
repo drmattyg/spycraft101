@@ -1,4 +1,5 @@
 import { isAvatarId } from '../content/avatars.ts';
+import { isItemKind } from '../content/items.ts';
 import { TUNING } from '../content/tuning.ts';
 import { sanitizeInput, type InputCommand } from '../sim/movement.ts';
 import type { ClientMessage, ServerMessage } from './messages.ts';
@@ -58,12 +59,31 @@ export function decodeClientMessage(data: string): ClientMessage | null {
       return { t: 'input', cmds };
     }
     case 'action':
-      if (raw.kind === 'use' || raw.kind === 'useKey') return { t: 'action', kind: raw.kind };
+      if (
+        raw.kind === 'use' ||
+        raw.kind === 'useKey' ||
+        raw.kind === 'useScanner' ||
+        raw.kind === 'cancelPlacement'
+      ) {
+        return { t: 'action', kind: raw.kind };
+      }
+      if (raw.kind === 'craft') {
+        return typeof raw.recipe === 'string'
+          ? { t: 'action', kind: 'craft', recipe: raw.recipe.slice(0, 32) }
+          : null;
+      }
+      if (raw.kind === 'placeTrap') {
+        return Number.isInteger(raw.itemId)
+          ? { t: 'action', kind: 'placeTrap', itemId: raw.itemId as number }
+          : null;
+      }
       if (raw.kind === 'equip') {
         const itemId = Number.isInteger(raw.itemId) ? (raw.itemId as number) : null;
         return { t: 'action', kind: 'equip', itemId };
       }
       return null;
+    case 'debugGive':
+      return isItemKind(raw.kind) ? { t: 'debugGive', kind: raw.kind } : null;
     case 'ping':
       return typeof raw.clientTime === 'number' ? { t: 'ping', clientTime: raw.clientTime } : null;
     default:

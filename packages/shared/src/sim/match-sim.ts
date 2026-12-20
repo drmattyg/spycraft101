@@ -28,8 +28,11 @@ import {
 import type { BoxCollisionWorld } from '../world/collision.ts';
 import { WEAPONS, damageAt, weaponOfItem, type WeaponKind } from '../content/weapons.ts';
 import { positionAt, rayHitsCylinder } from './combat.ts';
-import { findTarget } from './interact.ts';
-import { placeItems, type FloorItem } from './items.ts';
+import { RECIPES, missingFor } from '../content/recipes.ts';
+import { TRAPS, trapOfItem, type TrapKind } from '../content/traps.ts';
+import type { TrapState } from '../protocol/messages.ts';
+import { findFurniture, findTarget } from './interact.ts';
+import { makeItem, placeItems, type FloorItem } from './items.ts';
 import {
   BUTTON,
   forwardOf,
@@ -48,6 +51,23 @@ interface Busy {
   door?: DoorInfo;
   furniture?: FurnitureInfo;
   bagId?: number;
+  /** Arming a trap: the trap item and where it goes. */
+  arm?: {
+    itemId: number;
+    kind: TrapKind;
+    door: DoorInfo | null;
+    furniture: FurnitureInfo | null;
+    mount: FurnitureInfo | null;
+  };
+}
+
+export interface PlacedTrap {
+  id: number;
+  kind: TrapKind;
+  owner: string;
+  door: DoorInfo | null;
+  furniture: FurnitureInfo | null;
+  mount: FurnitureInfo | null;
 }
 
 /** A dead player's dropped belongings. */
@@ -78,6 +98,14 @@ export interface SimPlayer {
   wasFiring: boolean;
   /** Recent positions by tick, for lag compensation. */
   history: { tick: number; pos: Vec3 }[];
+  /** Stuck in place until this tick. */
+  snaredUntil: number;
+  /** Door picked for a door gun; next the mount. */
+  placing: { itemId: number; door: DoorInfo } | null;
+  /** Trap id -> tick until which a scanner shows it. */
+  revealed: Map<number, number>;
+  /** Snap traps whose rug you were standing on last step (they trigger on stepping on). */
+  onTraps: Set<number>;
 }
 
 interface DoorRuntime {
@@ -101,6 +129,7 @@ export class MatchSim {
   readonly containers: Map<number, Item[]>;
   floorItems: FloorItem[];
   bags: DroppedBag[] = [];
+  traps: PlacedTrap[] = [];
   tick = 0;
   private readonly rng: Rng;
   private nextItemId: number;
@@ -148,6 +177,10 @@ export class MatchSim {
       cooldown: 0,
       wasFiring: false,
       history: [{ tick: this.tick, pos: { ...spawn } }],
+      snaredUntil: 0,
+      placing: null,
+      revealed: new Map(),
+      onTraps: new Set(),
     };
     this.players.set(id, p);
     return p;
@@ -158,7 +191,9 @@ export class MatchSim {
     if (!p) return;
     p.ackSeq = cmd.seq;
     if (p.dead) return;
-    p.state = stepMovement(p.state, cmd, this.env);
+    const stuck = this.tick < p.snaredUntil;
+    const move = stuck ? { ...cmd, moveX: 0, moveZ: 0, buttons: cmd.buttons & ~BUTTON.jump } : cmd;
+    p.state = stepMovement(p.state, move, this.env);
     p.cooldown = Math.max(0, p.cooldown - 1 / TUNING.net.moveStepHz);
     const firing = (cmd.buttons & BUTTON.fire) !== 0;
     if (firing && p.cooldown <= 0 && !p.busy)
@@ -300,6 +335,8 @@ export class MatchSim {
     p.hp = 0;
     p.dead = true;
     p.busy = null;
+    p.placing = null;
+    p.snaredUntil = 0;
     p.respawnTick = this.tick + TUNING.combat.respawnSeconds * TUNING.net.tickHz;
     if (p.inventory.length) {
       this.bags.push({
@@ -384,6 +421,8 @@ export class MatchSim {
       if (s.locked) return this.startBusy(p, 'kick', TUNING.items.kickTime, { door: t.door });
       if (s.open && this.someoneInDoorway(t.door)) return;
       this.setDoorOpen(t.door, !s.open);
+      if (!s.open) return;
+      this.springDoorTraps(t.door);
       return;
     }
     if (t.kind === 'furniture') {
@@ -427,7 +466,7 @@ export class MatchSim {
     p: SimPlayer,
     kind: BusyKind,
     seconds: number,
-    target: { door?: DoorInfo; furniture?: FurnitureInfo; bagId?: number },
+    target: { door?: DoorInfo; furniture?: FurnitureInfo; bagId?: number; arm?: Busy['arm'] },
   ): void {
     const ticks = Math.max(1, Math.round(seconds * TUNING.net.tickHz));
     p.busy = {
@@ -462,7 +501,222 @@ export class MatchSim {
       if (b.door) this.finishKick(p, b.door);
       if (b.furniture) this.finishSearch(p, b.furniture);
       if (b.bagId !== undefined) this.finishBag(p, b.bagId);
+      if (b.arm) this.finishArm(p, b.arm);
     }
+    this.checkSnapTraps();
+  }
+
+  private checkSnapTraps(): void {
+    for (const p of this.players.values()) {
+      const now = new Set<number>();
+      if (!p.dead) {
+        for (const t of this.traps) {
+          if (t.kind !== 'snap' || !t.furniture) continue;
+          const r = t.furniture.box;
+          const pos = p.state.pos;
+          const on =
+            pos.x >= r.min.x &&
+            pos.x <= r.max.x &&
+            pos.z >= r.min.z &&
+            pos.z <= r.max.z &&
+            Math.abs(pos.y - r.min.y) < 0.1;
+          if (on) now.add(t.id);
+        }
+      }
+      for (const id of now) {
+        if (p.onTraps.has(id)) continue;
+        const t = this.traps.find((x) => x.id === id);
+        if (t) this.springSnap(t, p);
+      }
+      p.onTraps = now;
+    }
+  }
+
+  private springSnap(t: PlacedTrap, victim: SimPlayer): void {
+    this.traps = this.traps.filter((x) => x !== t);
+    const def = TRAPS.snap;
+    victim.snaredUntil = this.tick + def.effect.seconds * TUNING.net.tickHz;
+    this.tell(victim, 'SNAP! A trap under the rug has you by the leg.');
+    const owner = this.players.get(t.owner) ?? null;
+    if (owner && owner !== victim) this.tell(owner, 'Your snap trap caught someone.');
+    this.noise(victim, 'snap', roomAt(victim.state.pos), 0);
+    this.damage(victim, def.damage, owner === victim ? null : owner);
+  }
+
+  /** A door gun on this door fires from its mount through the doorway. */
+  private springDoorTraps(d: DoorInfo): void {
+    for (const t of this.traps.filter((x) => x.door?.id === d.id)) {
+      this.traps = this.traps.filter((x) => x !== t);
+      if (t.kind !== 'doorGun' || !t.mount) continue;
+      const m = t.mount.box;
+      const floorY = this.building.rooms[t.mount.room]!.bounds.min.y;
+      const y = floorY + TUNING.traps.gunHeight;
+      const start = { x: (m.min.x + m.max.x) / 2, y, z: (m.min.z + m.max.z) / 2 };
+      const target = { x: (d.box.min.x + d.box.max.x) / 2, z: (d.box.min.z + d.box.max.z) / 2 };
+      const len = Math.hypot(target.x - start.x, target.z - start.z) || 1;
+      const dir = { x: (target.x - start.x) / len, z: (target.z - start.z) / len };
+      // Begin just outside the mount so the ray doesn't hit the furniture it sits on.
+      const exit = exitDistance(start, dir, m) + 0.05;
+      const origin = { x: start.x + dir.x * exit, y, z: start.z + dir.z * exit };
+      const w = WEAPONS[TRAPS.doorGun.fires];
+      const wall = this.collision.raycast(origin, { x: dir.x, y: 0, z: dir.z }, w.range);
+      let end = wall ? wall.distance : w.range;
+      let victim: SimPlayer | null = null;
+      for (const q of this.players.values()) {
+        if (q.dead) continue;
+        const hit = rayHitsCylinder(origin, dir.x, dir.z, q.state.pos);
+        if (hit !== null && hit < end) {
+          end = hit;
+          victim = q;
+        }
+      }
+      const to = { x: origin.x + dir.x * end, y, z: origin.z + dir.z * end };
+      const roomOfMount = t.mount.room;
+      for (const q of this.players.values()) {
+        if (this.roomsSeenFrom(roomAt(q.state.pos)).has(roomOfMount)) {
+          q.events.push({ t: 'shot', by: t.owner, weapon: TRAPS.doorGun.fires, from: origin, to });
+        }
+      }
+      for (const q of this.players.values()) {
+        if (this.roomDistance(roomOfMount, roomAt(q.state.pos)) <= w.noiseRooms) {
+          q.events.push({ t: 'sound', sound: 'gunshot', room: roomOfMount });
+        }
+      }
+      const owner = this.players.get(t.owner) ?? null;
+      if (owner) this.tell(owner, 'Your door gun went off.');
+      if (victim) {
+        this.tell(victim, 'BANG! A gun rigged to the door fired as it opened.');
+        this.damage(victim, w.damage, owner === victim ? null : owner);
+      }
+    }
+  }
+
+  // ---- Crafting and placing traps ----
+
+  craft(id: string, recipeId: string): void {
+    const p = this.players.get(id);
+    const r = RECIPES.find((x) => x.id === recipeId);
+    if (!p || p.dead || !r) return;
+    if (missingFor(r, p.inventory).length)
+      return this.tell(p, `Missing parts for the ${r.name.toLowerCase()}.`);
+    for (const n of r.needs) {
+      for (let i = 0; i < n.count; i++) {
+        const idx = p.inventory.findIndex((x) => x.kind === n.kind);
+        const [gone] = p.inventory.splice(idx, 1);
+        if (gone && gone.id === p.equipped) p.equipped = null;
+      }
+    }
+    p.inventory.push(makeItem(this.nextItemId++, r.makes));
+    this.tell(p, `Crafted: ${ITEMS[r.makes].name}.`);
+  }
+
+  /**
+   * T with a trap item. Snap trap: aim at a rug. Door gun: first aim at a closed
+   * door, then at furniture in the room to mount the gun. Then hold still to arm.
+   */
+  placeTrap(id: string, itemId: number): void {
+    const p = this.players.get(id);
+    if (!p || p.dead || p.busy) return;
+    const item = p.inventory.find((i) => i.id === itemId);
+    const kind = item && trapOfItem(item.kind);
+    if (!item || !kind) return;
+    const def = TRAPS[kind];
+    const taken = (pred: (t: PlacedTrap) => boolean) => this.traps.some(pred);
+    if (kind === 'snap') {
+      const rug = findFurniture(this.building, p.state, def.anchors);
+      if (!rug) return this.tell(p, 'Aim at a rug to hide the snap trap under it.');
+      if (taken((t) => t.furniture?.id === rug.id))
+        return this.tell(p, 'There is already a trap here.');
+      return this.startArm(p, { itemId, kind, door: null, furniture: rug, mount: null });
+    }
+    if (!p.placing || p.placing.itemId !== itemId) {
+      const t = findTarget(this.building, p.state, [], { doorsOnly: true });
+      if (t?.kind !== 'door') return this.tell(p, 'Aim at a closed door to rig the gun to it.');
+      const s = this.doors[t.door.id]!;
+      if (s.open || s.broken) return this.tell(p, 'The door must be closed.');
+      if (taken((x) => x.door?.id === t.door.id))
+        return this.tell(p, 'This door is already rigged.');
+      p.placing = { itemId, door: t.door };
+      return this.tell(
+        p,
+        'String tied to the door. Now aim at furniture in this room to mount the gun, and press T.',
+      );
+    }
+    const door = p.placing.door;
+    const room = roomAt(p.state.pos);
+    if (door.a !== room && door.b !== room) {
+      p.placing = null;
+      return this.tell(p, 'You walked away from the door. Start again.');
+    }
+    const mount = findFurniture(this.building, p.state, 'any');
+    if (!mount || mount.kind === 'rug')
+      return this.tell(p, 'Aim at a piece of furniture to mount the gun on.');
+    this.startArm(p, { itemId, kind, door, furniture: null, mount });
+  }
+
+  cancelPlacement(id: string): void {
+    const p = this.players.get(id);
+    if (p) p.placing = null;
+  }
+
+  private startArm(p: SimPlayer, arm: NonNullable<Busy['arm']>): void {
+    this.startBusy(p, 'arm', TUNING.traps.armTime, { arm });
+    this.noise(p, 'arming', roomAt(p.state.pos), TUNING.traps.armingNoiseRooms);
+  }
+
+  private finishArm(p: SimPlayer, arm: NonNullable<Busy['arm']>): void {
+    const idx = p.inventory.findIndex((i) => i.id === arm.itemId);
+    if (idx < 0) return;
+    if (arm.door) {
+      const s = this.doors[arm.door.id]!;
+      if (s.open || s.broken) return this.tell(p, 'The door was opened. The trap was not set.');
+    }
+    p.inventory.splice(idx, 1);
+    p.placing = null;
+    this.traps.push({
+      id: this.nextItemId++,
+      kind: arm.kind,
+      owner: p.id,
+      door: arm.door,
+      furniture: arm.furniture,
+      mount: arm.mount,
+    });
+    // You start on the rug you just trapped; it only goes off when someone steps onto it.
+    if (arm.furniture) {
+      const last = this.traps[this.traps.length - 1]!;
+      for (const q of this.players.values()) {
+        const pos = q.state.pos;
+        const r = arm.furniture.box;
+        if (pos.x >= r.min.x && pos.x <= r.max.x && pos.z >= r.min.z && pos.z <= r.max.z)
+          q.onTraps.add(last.id);
+      }
+    }
+    this.tell(p, `${TRAPS[arm.kind].name} armed.`);
+  }
+
+  /** G: reveals every trap in your room for a few seconds. */
+  useScanner(id: string): void {
+    const p = this.players.get(id);
+    if (!p || p.dead) return;
+    const sc = p.inventory.find((i) => i.kind === 'scanner');
+    if (!sc) return this.tell(p, 'You have no scanner.');
+    sc.uses = (sc.uses ?? 1) - 1;
+    if (sc.uses <= 0) p.inventory = p.inventory.filter((i) => i !== sc);
+    const room = roomAt(p.state.pos);
+    const found = this.traps.filter((t) => this.trapRooms(t).includes(room));
+    const until = this.tick + TUNING.traps.scanSeconds * TUNING.net.tickHz;
+    for (const t of found) p.revealed.set(t.id, until);
+    const left =
+      sc.uses > 0 ? ` (${sc.uses} charge${sc.uses === 1 ? '' : 's'} left)` : ' (scanner used up)';
+    this.tell(
+      p,
+      `Scanner: ${found.length ? `${found.length} trap${found.length === 1 ? '' : 's'} here!` : 'no traps here.'}${left}`,
+    );
+  }
+
+  private trapRooms(t: PlacedTrap): number[] {
+    if (t.door) return [t.door.a, t.door.b];
+    return t.furniture ? [t.furniture.room] : t.mount ? [t.mount.room] : [];
   }
 
   private finishKick(p: SimPlayer, d: DoorInfo): void {
@@ -476,6 +730,7 @@ export class MatchSim {
       this.syncDoor(d);
       this.tell(p, 'The door bursts open!');
       this.broadcastSound('doorBreak', room, p);
+      this.springDoorTraps(d);
     } else {
       this.tell(p, 'The door holds. Kick again.');
       this.broadcastSound('kick', room, p);
@@ -593,7 +848,20 @@ export class MatchSim {
         dead: p.dead,
         respawnIn: p.dead ? Math.max(0, (p.respawnTick - this.tick) / TUNING.net.tickHz) : 0,
         equipped: p.equipped,
+        snared: Math.max(0, (p.snaredUntil - this.tick) / TUNING.net.tickHz),
+        placing: p.placing ? { itemId: p.placing.itemId, door: p.placing.door.id } : null,
       },
+      traps: this.traps
+        .filter((t) => t.owner === p.id || (p.revealed.get(t.id) ?? 0) > this.tick)
+        .filter((t) => this.trapRooms(t).some((r) => seen.has(r)))
+        .map((t): TrapState => ({
+          id: t.id,
+          kind: t.kind,
+          door: t.door?.id ?? null,
+          furniture: t.furniture?.id ?? null,
+          mount: t.mount?.id ?? null,
+          mine: t.owner === p.id,
+        })),
       bags: this.bags
         .filter((b) => seen.has(b.room))
         .map((b): BagState => ({ id: b.id, pos: b.pos })),
@@ -608,4 +876,18 @@ export class MatchSim {
     p.inventory.push(it);
     return it;
   }
+}
+
+/** Distance along a horizontal ray from a point inside a box to where it leaves the box. */
+function exitDistance(
+  p: Vec3,
+  dir: { x: number; z: number },
+  box: { min: Vec3; max: Vec3 },
+): number {
+  let t = Infinity;
+  if (dir.x > 1e-9) t = Math.min(t, (box.max.x - p.x) / dir.x);
+  if (dir.x < -1e-9) t = Math.min(t, (box.min.x - p.x) / dir.x);
+  if (dir.z > 1e-9) t = Math.min(t, (box.max.z - p.z) / dir.z);
+  if (dir.z < -1e-9) t = Math.min(t, (box.min.z - p.z) / dir.z);
+  return Number.isFinite(t) ? Math.max(0, t) : 0;
 }

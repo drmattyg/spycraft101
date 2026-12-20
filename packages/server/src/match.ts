@@ -1,7 +1,9 @@
 import {
   MatchSim,
   TUNING,
-  type ActionKind,
+  makeItem,
+  type ActionMsg,
+  type ItemKind,
   type AvatarId,
   type InputCommand,
   type ServerMessage,
@@ -93,11 +95,30 @@ export class Match {
   }
 
   /** Handles a discrete request. The sim works out the target from its own state. */
-  action(id: string, kind: ActionKind, itemId: number | null = null): void {
-    if (this.phase !== 'playing' || !this.sim) return;
-    if (kind === 'use') this.sim.use(id);
-    else if (kind === 'useKey') this.sim.useKey(id);
-    else if (kind === 'equip') this.sim.equip(id, itemId);
+  action(id: string, msg: ActionMsg): void {
+    const sim = this.sim;
+    if (this.phase !== 'playing' || !sim) return;
+    switch (msg.kind) {
+      case 'use':
+        return sim.use(id);
+      case 'useKey':
+        return sim.useKey(id);
+      case 'equip':
+        return sim.equip(id, msg.itemId ?? null);
+      case 'craft':
+        return sim.craft(id, msg.recipe ?? '');
+      case 'placeTrap':
+        return msg.itemId == null ? undefined : sim.placeTrap(id, msg.itemId);
+      case 'cancelPlacement':
+        return sim.cancelPlacement(id);
+      case 'useScanner':
+        return sim.useScanner(id);
+    }
+  }
+
+  /** Test servers only. */
+  debugGive(id: string, kind: ItemKind): void {
+    if (this.phase === 'playing') this.sim?.giveItem(id, makeItem(0, kind));
   }
 
   /**

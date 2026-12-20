@@ -21,7 +21,7 @@ export interface ServerOptions {
   /** Shown in the lobby so testers know which build they are playing. */
   build?: string;
   /** Lets createMatch fix the seeds. Tests only, never in production. */
-  allowFixedSeeds?: boolean;
+  testMode?: boolean;
 }
 
 export interface RunningServer {
@@ -135,7 +135,7 @@ export function startServer(opts: ServerOptions): Promise<RunningServer> {
           if (match) return;
           s.match = lobby.create(
             msg.solo,
-            opts.allowFixedSeeds ? { seed: msg.seed, itemSeed: msg.itemSeed } : {},
+            opts.testMode ? { seed: msg.seed, itemSeed: msg.itemSeed } : {},
           );
           s.match.add(link, msg.avatar);
           return;
@@ -158,7 +158,10 @@ export function startServer(opts: ServerOptions): Promise<RunningServer> {
           match?.queueInputs(s.playerId, msg.cmds);
           return;
         case 'action':
-          match?.action(s.playerId, msg.kind, msg.itemId ?? null);
+          match?.action(s.playerId, msg);
+          return;
+        case 'debugGive':
+          if (opts.testMode) match?.debugGive(s.playerId, msg.kind);
           return;
         case 'ping':
           link.send({ t: 'pong', clientTime: msg.clientTime, serverTime: Date.now() });
