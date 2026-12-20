@@ -136,6 +136,7 @@ export function startServer(opts: ServerOptions): Promise<RunningServer> {
           s.match = lobby.create(
             msg.solo,
             opts.testMode ? { seed: msg.seed, itemSeed: msg.itemSeed } : {},
+            msg.timerMinutes ?? 0,
           );
           s.match.add(link, msg.avatar);
           return;
@@ -154,6 +155,9 @@ export function startServer(opts: ServerOptions): Promise<RunningServer> {
         case 'ready':
           match?.setReady(s.playerId);
           return;
+        case 'rematch':
+          match?.rematch(s.playerId);
+          return;
         case 'input':
           match?.queueInputs(s.playerId, msg.cmds);
           return;
@@ -162,6 +166,9 @@ export function startServer(opts: ServerOptions): Promise<RunningServer> {
           return;
         case 'debugGive':
           if (opts.testMode) match?.debugGive(s.playerId, msg.kind);
+          return;
+        case 'debugTeleport':
+          if (opts.testMode) match?.debugTeleport(s.playerId, msg.pos);
           return;
         case 'ping':
           link.send({ t: 'pong', clientTime: msg.clientTime, serverTime: Date.now() });

@@ -6,7 +6,9 @@ import {
   type ItemKind,
   type AvatarId,
   type InputCommand,
+  type MatchEndMsg,
   type ServerMessage,
+  type Vec3,
 } from '@spycraft/shared';
 
 /** What a match needs from a connection. Keeps the sim free of socket details. */
@@ -31,16 +33,21 @@ interface MatchPlayer {
  */
 export class Match {
   readonly players = new Map<string, MatchPlayer>();
-  phase: 'lobby' | 'playing' | 'closed' = 'lobby';
+  phase: 'lobby' | 'playing' | 'ended' | 'closed' = 'lobby';
   sim: MatchSim | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
+  private ending: MatchEndMsg | null = null;
+  private rematchVotes = new Set<string>();
 
   constructor(
     readonly code: string,
     readonly solo: boolean,
-    readonly seed: number,
+    public seed: number,
     /** Secret seed for item placement and dice rolls. Never sent to clients. */
-    private readonly itemSeed: number,
+    private itemSeed: number,
+    readonly timerMinutes: number,
+    /** Fresh seeds for a rematch. */
+    private readonly newSeeds: () => { seed: number; itemSeed: number },
     private readonly onClose: () => void,
   ) {}
 
@@ -72,6 +79,10 @@ export class Match {
       return;
     }
     if (this.phase === 'lobby') this.broadcastLobby();
+    if (this.phase === 'ended') {
+      this.rematchVotes.delete(id);
+      this.broadcastEnd();
+    }
   }
 
   setReady(id: string): void {
@@ -117,6 +128,11 @@ export class Match {
   }
 
   /** Test servers only. */
+  debugTeleport(id: string, pos: Vec3): void {
+    if (this.phase === 'playing') this.sim?.teleport(id, pos);
+  }
+
+  /** Test servers only. */
   debugGive(id: string, kind: ItemKind): void {
     if (this.phase === 'playing') this.sim?.giveItem(id, makeItem(0, kind));
   }
@@ -128,7 +144,7 @@ export class Match {
   disconnect(id: string): void {
     const p = this.players.get(id);
     if (!p) return;
-    if (this.phase !== 'playing') {
+    if (this.phase !== 'playing' && this.phase !== 'ended') {
       this.remove(id);
       return;
     }
@@ -141,7 +157,7 @@ export class Match {
   reconnect(id: string, link: PlayerLink): boolean {
     const p = this.players.get(id);
     const sp = this.sim?.players.get(id);
-    if (!p || !sp || this.phase !== 'playing') return false;
+    if (!p || !sp || (this.phase !== 'playing' && this.phase !== 'ended')) return false;
     if (p.dropTimer) clearTimeout(p.dropTimer);
     p.dropTimer = null;
     p.link = link;
@@ -151,7 +167,21 @@ export class Match {
       you: { id, state: sp.state },
       ackSeq: sp.ackSeq,
     });
+    if (this.ending) link.send(this.ending);
     return true;
+  }
+
+  /** After the match: once every player asks, start again on a new building. */
+  rematch(id: string): void {
+    if (this.phase !== 'ended' || !this.players.has(id)) return;
+    this.rematchVotes.add(id);
+    const need = this.solo ? 1 : TUNING.lobby.maxPlayers;
+    if (this.players.size === need && this.rematchVotes.size === need) {
+      ({ seed: this.seed, itemSeed: this.itemSeed } = this.newSeeds());
+      this.start();
+    } else {
+      this.broadcastEnd();
+    }
   }
 
   isDisconnected(id: string): boolean {
@@ -170,9 +200,13 @@ export class Match {
 
   private start(): void {
     this.phase = 'playing';
-    const sim = new MatchSim(this.seed, this.itemSeed);
+    this.ending = null;
+    this.rematchVotes.clear();
+    const timerSeconds = this.timerMinutes * 60;
+    const sim = new MatchSim(this.seed, this.itemSeed, timerSeconds ? { timerSeconds } : {});
     this.sim = sim;
     for (const p of this.players.values()) {
+      p.inputs = [];
       const sp = sim.addPlayer(p.id, p.avatar);
       p.link?.send({
         t: 'matchStart',
@@ -202,6 +236,37 @@ export class Match {
         if (snap) p.link.send(snap);
       }
     }
+    if (sim.result) this.end();
+  }
+
+  private end(): void {
+    const sim = this.sim!;
+    this.phase = 'ended';
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+    // A last snapshot so everyone sees the final moment and any pending messages.
+    for (const p of this.players.values()) {
+      const snap = sim.snapshotFor(p.id);
+      if (snap && p.link) p.link.send(snap);
+    }
+    this.broadcastEnd();
+  }
+
+  private broadcastEnd(): void {
+    const sim = this.sim;
+    if (!sim?.result) return;
+    this.ending = {
+      t: 'matchEnd',
+      winner: sim.result.winner,
+      reason: sim.result.reason,
+      scores: [...sim.players.values()].map((p) => ({
+        id: p.id,
+        avatar: p.avatar,
+        mcguffins: sim.mcguffinCount(p),
+      })),
+      rematch: [...this.rematchVotes],
+    };
+    for (const p of this.players.values()) p.link?.send(this.ending);
   }
 
   private broadcastLobby(): void {
@@ -209,6 +274,7 @@ export class Match {
       t: 'lobbyState',
       code: this.code,
       solo: this.solo,
+      timerMinutes: this.timerMinutes,
       players: [...this.players.values()].map((p) => ({
         id: p.id,
         avatar: p.avatar,

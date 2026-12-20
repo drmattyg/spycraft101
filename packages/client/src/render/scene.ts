@@ -27,6 +27,8 @@ const COLORS = {
   door: 0x6b4423,
   ladder: 0xb0b0b8,
   sky: 0x24324a,
+  helipad: 0x3a3a40,
+  helicopter: 0x3d5a3d,
   dark: 0x0b0b10,
 };
 
@@ -55,6 +57,7 @@ export class GameScene {
   private floorItemMeshes = new Map<number, THREE.Mesh>();
   private bagMeshes = new Map<number, THREE.Mesh>();
   private trapViews = new Map<number, THREE.Group>();
+  private rotor: THREE.Mesh | null = null;
   private tracers: { line: THREE.Line; until: number }[] = [];
   private viewModel = new THREE.Group();
   private viewWeapon: WeaponKind | null = null;
@@ -70,16 +73,33 @@ export class GameScene {
       powerPreference: 'high-performance',
     });
     this.renderer.setPixelRatio(1);
+    this.setupScene();
+    this.resize();
+    window.addEventListener('resize', () => this.resize());
+    this.camera.add(this.viewModel);
+  }
+
+  private setupScene(): void {
     this.scene.background = new THREE.Color(COLORS.dark);
     this.scene.fog = this.fog;
     this.scene.add(new THREE.HemisphereLight(0xfff4d6, 0x404050, 1.8));
     const sun = new THREE.DirectionalLight(0xffffff, 1.0);
     sun.position.set(3, 8, 5);
     this.scene.add(sun);
-    this.resize();
-    window.addEventListener('resize', () => this.resize());
-    this.camera.add(this.viewModel);
     this.scene.add(this.camera);
+  }
+
+  /** Drops everything from the last match, for a rematch on a new building. */
+  reset(): void {
+    this.scene = new THREE.Scene();
+    this.others.clear();
+    this.roomGroups = [];
+    this.doors = [];
+    this.floorItemMeshes.clear();
+    this.bagMeshes.clear();
+    this.trapViews.clear();
+    this.tracers = [];
+    this.setupScene();
   }
 
   /** Shows the held weapon at the bottom right of the view. */
@@ -216,6 +236,85 @@ export class GameScene {
     this.camera.updateProjectionMatrix();
   }
 
+  /** Landing pad and a blocky helicopter waiting on the roof. */
+  private buildHelicopter(b: Building): void {
+    const g = this.roomGroups[ROOF_INDEX]!;
+    const h = b.helipad;
+    const y = h.min.y + 0.05;
+    g.add(
+      boxMesh(
+        { min: { x: h.min.x, y, z: h.min.z }, max: { x: h.max.x, y: y + 0.02, z: h.max.z } },
+        this.mat(COLORS.helipad, true),
+      ),
+    );
+    const cx = (h.min.x + h.max.x) / 2;
+    const cz = (h.min.z + h.max.z) / 2;
+    // "H" marking.
+    const m = this.mat(0xffffff, true);
+    for (const dx of [-0.5, 0.5])
+      g.add(
+        boxMesh(
+          {
+            min: { x: cx + dx - 0.1, y: y + 0.02, z: cz - 0.7 },
+            max: { x: cx + dx + 0.1, y: y + 0.04, z: cz + 0.7 },
+          },
+          m,
+        ),
+      );
+    g.add(
+      boxMesh(
+        {
+          min: { x: cx - 0.5, y: y + 0.02, z: cz - 0.1 },
+          max: { x: cx + 0.5, y: y + 0.04, z: cz + 0.1 },
+        },
+        m,
+      ),
+    );
+    // Hovering just above the pad so you can walk under it to board.
+    const body = this.mat(COLORS.helicopter);
+    const hy = y + 2.2;
+    g.add(
+      boxMesh(
+        {
+          min: { x: cx - 1.1, y: hy, z: cz - 0.8 },
+          max: { x: cx + 1.1, y: hy + 1.2, z: cz + 0.8 },
+        },
+        body,
+      ),
+    );
+    g.add(
+      boxMesh(
+        {
+          min: { x: cx + 1.1, y: hy + 0.5, z: cz - 0.15 },
+          max: { x: cx + 3.2, y: hy + 0.8, z: cz + 0.15 },
+        },
+        body,
+      ),
+    );
+    g.add(
+      boxMesh(
+        {
+          min: { x: cx - 0.06, y: hy + 1.2, z: cz - 0.06 },
+          max: { x: cx + 0.06, y: hy + 1.45, z: cz + 0.06 },
+        },
+        body,
+      ),
+    );
+    this.rotor = boxMesh(
+      { min: { x: -2.6, y: 0, z: -0.12 }, max: { x: 2.6, y: 0.05, z: 0.12 } },
+      this.mat(0x222222),
+    );
+    this.rotor.position.set(cx, hy + 1.45, cz);
+    g.add(this.rotor);
+    // Rope ladder down to the pad.
+    g.add(
+      boxMesh(
+        { min: { x: cx - 0.03, y, z: cz - 0.03 }, max: { x: cx + 0.03, y: hy, z: cz + 0.03 } },
+        this.mat(0xc9a227),
+      ),
+    );
+  }
+
   buildBuilding(b: Building): void {
     this.building = b;
     this.roomGroups = Array.from({ length: b.rooms.length + 1 }, () => {
@@ -266,6 +365,7 @@ export class GameScene {
         g.add(boxMesh(screen, this.mat(0x7fa7a0, true)));
       }
     }
+    this.buildHelicopter(b);
     for (const l of b.ladders) {
       const v = l.volume;
       const g = this.roomGroups[l.from]!;
@@ -431,6 +531,7 @@ export class GameScene {
 
   render(eye: Vec3, yaw: number): void {
     const now = performance.now();
+    if (this.rotor) this.rotor.rotation.y = now / 60;
     this.tracers = this.tracers.filter((t) => {
       if (t.until > now) return true;
       this.scene.remove(t.line);

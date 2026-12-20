@@ -1,6 +1,16 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { startServer, type RunningServer } from '@spycraft/server';
-import { BUTTON, MatchSim, TUNING, doorsOfRoom, generateBuilding, roomAt } from '@spycraft/shared';
+import {
+  BUILDING_WIDTH,
+  BUTTON,
+  MCGUFFINS,
+  MatchSim,
+  ROOF_Y,
+  TUNING,
+  doorsOfRoom,
+  generateBuilding,
+  roomAt,
+} from '@spycraft/shared';
 import { Bot } from './bot.ts';
 
 let server: RunningServer;
@@ -307,6 +317,53 @@ describe('two bots over a real server', () => {
     a.close();
     b.close();
   }, 60000);
+
+  it('escapes in the helicopter with all four mcguffins, then both get a rematch', async () => {
+    const a = new Bot(url);
+    const b = new Bot(url);
+    await Promise.all([a.connect(), b.connect()]);
+    a.send({ t: 'createMatch', avatar: 'walther', solo: false, seed: 7, itemSeed: 8 });
+    const lobby = await a.waitFor('lobbyState');
+    expect(lobby.timerMinutes).toBe(0);
+    b.send({ t: 'joinMatch', code: lobby.code, avatar: 'ginger' });
+    await b.waitFor('lobbyState', (l) => l.players.length === 2);
+    a.send({ t: 'ready' });
+    b.send({ t: 'ready' });
+    const start = await a.waitFor('matchStart');
+    await a.waitFor('snapshot');
+    const building = generateBuilding(start.seed);
+    for (const kind of MCGUFFINS) a.send({ t: 'debugGive', kind });
+    await a.waitFor('snapshot', (s) => s.inventory.length === MCGUFFINS.length);
+
+    // Drop A on the roof beside the pad and walk aboard.
+    const h = building.helipad;
+    const cz = (h.min.z + h.max.z) / 2;
+    const side = h.min.x > BUILDING_WIDTH / 2 ? h.min.x - 1 : h.max.x + 1;
+    a.send({ t: 'debugTeleport', pos: { x: side, y: ROOF_Y, z: cz } });
+    await a.waitFor('snapshot', (s) => Math.abs(s.you.pos.x - side) < 0.1);
+    // Snapshots stop once A steps on the pad and the match ends, so don't wait for the walk.
+    const walk = a.walkTo((h.min.x + h.max.x) / 2, cz, 0.3, 4000).catch(() => {});
+    const endA = await a.waitFor('matchEnd');
+    const endB = await b.waitFor('matchEnd');
+    expect(endA).toMatchObject({ winner: a.playerId, reason: 'escaped' });
+    expect(endB.winner).toBe(a.playerId);
+    expect(endA.scores.find((x) => x.id === a.playerId)!.mcguffins).toBe(4);
+    await walk;
+
+    // Rematch: both ask, both start again on a new building.
+    a.messages.length = 0;
+    b.messages.length = 0;
+    a.send({ t: 'rematch' });
+    await b.waitFor('matchEnd', (m) => m.rematch.includes(a.playerId));
+    b.send({ t: 'rematch' });
+    const [ra, rb] = await Promise.all([a.waitFor('matchStart'), b.waitFor('matchStart')]);
+    expect(ra.seed).toBe(rb.seed);
+    expect(ra.seed).not.toBe(start.seed);
+    const fresh = await a.waitFor('snapshot');
+    expect(fresh.inventory).toEqual([]);
+    a.close();
+    b.close();
+  });
 
   it('lets a dropped player rejoin their match with the same spy', async () => {
     const a = new Bot(url);

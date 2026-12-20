@@ -1,4 +1,11 @@
-import { AVATAR_IDS, AVATARS, type AvatarId, type LobbyStateMsg } from '@spycraft/shared';
+import {
+  AVATAR_IDS,
+  AVATARS,
+  TUNING,
+  type AvatarId,
+  type LobbyStateMsg,
+  type MatchEndMsg,
+} from '@spycraft/shared';
 
 function el<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -11,7 +18,7 @@ function el<K extends keyof HTMLElementTagNameMap>(
 }
 
 export interface StartScreenHandlers {
-  onCreate(avatar: AvatarId, solo: boolean): void;
+  onCreate(avatar: AvatarId, solo: boolean, timerMinutes: number): void;
   onJoin(code: string, avatar: AvatarId): void;
 }
 
@@ -42,6 +49,13 @@ export function startScreen(
   const create = el('button', { id: 'create', textContent: 'Create match' });
   const solo = el('button', { id: 'solo', textContent: 'Solo practice' });
   const error = el('div', { className: 'error', id: 'error' });
+  const timer = el(
+    'select',
+    { id: 'timer' },
+    ...TUNING.win.timerChoices.map((m) =>
+      el('option', { value: String(m), textContent: m ? `${m} min timer` : 'No timer' }),
+    ),
+  );
 
   join.addEventListener('click', () => {
     if (code.value.trim()) h.onJoin(code.value.trim().toUpperCase(), avatar);
@@ -49,8 +63,8 @@ export function startScreen(
   code.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') join.click();
   });
-  create.addEventListener('click', () => h.onCreate(avatar, false));
-  solo.addEventListener('click', () => h.onCreate(avatar, true));
+  create.addEventListener('click', () => h.onCreate(avatar, false, Number(timer.value)));
+  solo.addEventListener('click', () => h.onCreate(avatar, true, Number(timer.value)));
 
   root.replaceChildren(
     el(
@@ -63,8 +77,9 @@ export function startScreen(
         ? el('div', { className: 'row' }, code, join)
         : el('div', { className: 'row' }, create, solo),
       presetCode
-        ? el('div', { className: 'row' }, create, solo)
+        ? el('div', { className: 'row' }, create, solo, timer)
         : el('div', { className: 'row' }, code, join),
+      presetCode ? '' : el('div', { className: 'row' }, timer),
       error,
     ),
   );
@@ -112,8 +127,59 @@ export function waitingRoom(
       el('div', { className: 'code', id: 'match-code', textContent: state.code }),
       state.solo ? '' : el('div', { className: 'row' }, el('span', { textContent: link }), copy),
       players,
+      el('p', {
+        className: 'sub',
+        textContent: state.timerMinutes ? `${state.timerMinutes} minute timer` : 'No timer',
+      }),
       el('p', { className: 'sub', textContent: need }),
       ready,
+    ),
+  );
+}
+
+/** End of match: who won, the mcguffin count, and a rematch button. */
+export function endScreen(
+  root: HTMLElement,
+  end: MatchEndMsg,
+  myId: string,
+  solo: boolean,
+  onRematch: () => void,
+): void {
+  const theirs = end.scores.find((s) => s.id !== myId);
+  const title =
+    end.winner === null ? 'Draw' : end.winner === myId ? 'Mission accomplished' : 'Mission failed';
+  const how =
+    end.reason === 'escaped'
+      ? end.winner === myId
+        ? 'You escaped in the helicopter with all four mcguffins.'
+        : `${theirs ? AVATARS[theirs.avatar].name : 'Your opponent'} escaped in the helicopter.`
+      : 'Time ran out. Most mcguffins wins.';
+  const asked = end.rematch.includes(myId);
+  const theyAsked = end.rematch.some((id) => id !== myId);
+  const button = el('button', {
+    id: 'rematch',
+    textContent: asked ? 'Waiting for opponent…' : theyAsked ? 'Accept rematch' : 'Rematch',
+    disabled: asked,
+  });
+  button.addEventListener('click', onRematch);
+  const scores = end.scores.map((s) =>
+    el(
+      'li',
+      {},
+      `${AVATARS[s.avatar].name}${s.id === myId ? ' (you)' : ''}: ${s.mcguffins} mcguffin${s.mcguffins === 1 ? '' : 's'}`,
+    ),
+  );
+  root.replaceChildren(
+    el(
+      'div',
+      { className: 'panel', id: 'end' },
+      el('h1', { textContent: title }),
+      el('p', { textContent: how }),
+      el('ul', { className: 'players' }, ...scores),
+      solo || !theyAsked || asked
+        ? ''
+        : el('p', { className: 'sub', textContent: 'Your opponent wants a rematch.' }),
+      button,
     ),
   );
 }

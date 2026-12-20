@@ -24,6 +24,7 @@ test('two players join, move, open a door, and use the map', async ({ browser })
   await expect(a.locator('#build')).toHaveText('build smoke');
   await a.screenshot({ path: `${SHOTS}/1-title.png` });
 
+  await a.selectOption('#timer', '10');
   await a.click('#create');
   const code = (await a.locator('#match-code').textContent())!.trim();
   expect(code).toMatch(/^[A-Z]{4}$/);
@@ -33,6 +34,7 @@ test('two players join, move, open a door, and use the map', async ({ browser })
   await b.click('#avatar-ginger');
   await b.click('#join');
   await expect(a.locator('.players li')).toHaveCount(2);
+  await expect(a.locator('.panel')).toContainText('10 minute timer');
   await a.screenshot({ path: `${SHOTS}/2-lobby.png` });
 
   await a.click('#ready');
@@ -88,6 +90,8 @@ test('two players join, move, open a door, and use the map', async ({ browser })
 
   // Punch the air (J fires without pointer lock); the HUD shows health and weapon.
   await expect(a.locator('#hud')).toContainText('HP 100');
+  await expect(a.locator('#hud')).toContainText('Mcguffins 0/4');
+  await expect(a.locator('#hud')).toContainText(/ [0-9]{1,2}:[0-5][0-9]\n/);
   await expect(a.locator('#hud')).toContainText('Fists');
   await a.keyboard.down('KeyJ');
   await a.waitForTimeout(60);

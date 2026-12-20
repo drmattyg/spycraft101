@@ -16,6 +16,15 @@ export const TUNING = {
     /** Remote players are drawn this far in the past, so there are snapshots either side. */
     interpolationDelayMs: 100,
   },
+  win: {
+    /** Mcguffins you must carry to board the helicopter. */
+    mcguffinsNeeded: 4,
+    /** Timer choices offered when creating a match, in minutes; 0 is off. */
+    timerChoices: [0, 5, 10, 15],
+    maxTimerMinutes: 30,
+    /** Side of the square landing pad on the roof, m. */
+    helipadSize: 3,
+  },
   lobby: {
     codeLength: 4,
     /** No I or O, to avoid confusion with 1 and 0. */

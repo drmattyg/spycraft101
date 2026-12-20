@@ -5,7 +5,7 @@ import type { TrapKind } from '../content/traps.ts';
 import type { InputCommand, MoverState } from '../sim/movement.ts';
 import type { Vec3 } from '../util/math.ts';
 
-export const PROTOCOL_VERSION = 6;
+export const PROTOCOL_VERSION = 7;
 
 // ---- Client to server ----
 
@@ -23,6 +23,8 @@ export interface CreateMatchMsg {
   /** Fixed seeds, honoured only by a server started for tests. */
   seed?: number;
   itemSeed?: number;
+  /** Match length in minutes; 0 or missing means no timer. */
+  timerMinutes?: number;
 }
 export interface JoinMatchMsg {
   t: 'joinMatch';
@@ -52,6 +54,15 @@ export interface DebugGiveMsg {
   t: 'debugGive';
   kind: ItemKind;
 }
+/** Test servers only: moves you to a spot. */
+export interface DebugTeleportMsg {
+  t: 'debugTeleport';
+  pos: Vec3;
+}
+/** After a match ends: play again with the same players on a new building. */
+export interface RematchMsg {
+  t: 'rematch';
+}
 export interface PingMsg {
   t: 'ping';
   clientTime: number;
@@ -65,6 +76,8 @@ export type ClientMessage =
   | InputMsg
   | ActionMsg
   | DebugGiveMsg
+  | DebugTeleportMsg
+  | RematchMsg
   | PingMsg;
 
 // ---- Server to client ----
@@ -88,6 +101,7 @@ export interface LobbyStateMsg {
   code: string;
   solo: boolean;
   players: LobbyPlayer[];
+  timerMinutes: number;
 }
 export interface MatchStartMsg {
   t: 'matchStart';
@@ -190,6 +204,8 @@ export interface SnapshotMsg {
   me: SelfStatus;
   bags: BagState[];
   traps: TrapState[];
+  /** Seconds left on the match timer, or null when there is none. */
+  timeLeft: number | null;
 }
 export interface ErrorMsg {
   t: 'error';
@@ -201,5 +217,16 @@ export interface PongMsg {
   serverTime: number;
 }
 
+export type EndReason = 'escaped' | 'time';
+export interface MatchEndMsg {
+  t: 'matchEnd';
+  /** Null for a draw. */
+  winner: string | null;
+  reason: EndReason;
+  scores: { id: string; avatar: AvatarId; mcguffins: number }[];
+  /** Players who have asked for a rematch. */
+  rematch: string[];
+}
+
 export type ServerMessage =
-  WelcomeMsg | LobbyStateMsg | MatchStartMsg | SnapshotMsg | ErrorMsg | PongMsg;
+  WelcomeMsg | LobbyStateMsg | MatchStartMsg | SnapshotMsg | MatchEndMsg | ErrorMsg | PongMsg;

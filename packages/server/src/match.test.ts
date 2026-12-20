@@ -1,5 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { TUNING, type ServerMessage, type SnapshotMsg } from '@spycraft/shared';
+import {
+  MCGUFFINS,
+  ROOF_Y,
+  TUNING,
+  makeItem,
+  type ServerMessage,
+  type SnapshotMsg,
+} from '@spycraft/shared';
 import { Match, type PlayerLink } from './match.ts';
 
 class FakeLink implements PlayerLink {
@@ -14,10 +21,11 @@ class FakeLink implements PlayerLink {
 }
 
 let match: Match;
+const seeds = () => ({ seed: 555, itemSeed: 556 });
 afterEach(() => match?.close());
 
 function started(): { a: FakeLink; b: FakeLink } {
-  match = new Match('TEST', false, 1234, 99, () => {});
+  match = new Match('TEST', false, 1234, 99, 0, seeds, () => {});
   const a = new FakeLink('a');
   const b = new FakeLink('b');
   match.add(a, 'walther');
@@ -46,9 +54,32 @@ describe('Match', () => {
   });
 
   it('removes a player who leaves the lobby', () => {
-    match = new Match('TEST', false, 1, 2, () => {});
+    match = new Match('TEST', false, 1, 2, 0, seeds, () => {});
     match.add(new FakeLink('a'), 'walther');
     match.disconnect('a');
     expect(match.players.size).toBe(0);
+  });
+
+  it('ends when someone escapes, then restarts on a new building once both ask', () => {
+    const { a, b } = started();
+    const sim = match.sim!;
+    for (const k of MCGUFFINS) sim.giveItem('a', makeItem(0, k));
+    const h = sim.building.helipad;
+    const pa = sim.players.get('a')!;
+    pa.state = {
+      ...pa.state,
+      pos: { x: (h.min.x + h.max.x) / 2, y: ROOF_Y, z: (h.min.z + h.max.z) / 2 },
+    };
+    match.step();
+    expect(match.phase).toBe('ended');
+    const end = b.sent.find((m) => m.t === 'matchEnd');
+    expect(end).toMatchObject({ winner: 'a', reason: 'escaped' });
+    match.rematch('a');
+    expect(match.phase).toBe('ended');
+    expect(b.sent.at(-1)).toMatchObject({ t: 'matchEnd', rematch: ['a'] });
+    match.rematch('b');
+    expect(match.phase).toBe('playing');
+    expect(a.sent.at(-1)).toMatchObject({ t: 'matchStart', seed: 555 });
+    expect(match.sim!.result).toBeNull();
   });
 });

@@ -1,5 +1,5 @@
 import { FURNITURE } from '../content/furniture.ts';
-import { ITEMS, ITEM_SPAWNS, type Item, type ItemKind } from '../content/items.ts';
+import { ITEMS, ITEM_SPAWNS, MCGUFFINS, type Item, type ItemKind } from '../content/items.ts';
 import { TUNING } from '../content/tuning.ts';
 import { Rng } from '../util/rng.ts';
 import type { Vec3 } from '../util/math.ts';
@@ -49,13 +49,22 @@ export function placeItems(b: Building, secretSeed: number): ItemLayout {
       // On the floor of a random room away from the spawns, clear of furniture.
       const rooms = b.rooms.filter((r) => !spawnRooms.has(r.index));
       const r = rng.pick(rooms);
-      const m = 1.5;
-      const pos = {
-        x: r.bounds.min.x + m + rng.next() * (r.bounds.max.x - r.bounds.min.x - 2 * m),
-        y: r.bounds.min.y,
-        z: r.bounds.min.z + m + rng.next() * (r.bounds.max.z - r.bounds.min.z - 2 * m),
-      };
-      floor.push({ item, pos, room: r.index });
+      floor.push({ item, pos: floorSpot(rng, r.bounds), room: r.index });
+    }
+  }
+  // The mcguffins: four different rooms, never on a floor anyone spawns on.
+  const spawnFloors = new Set(b.rooms.filter((r) => spawnRooms.has(r.index)).map((r) => r.floor));
+  const candidates = b.rooms.filter((r) => !spawnFloors.has(r.floor));
+  for (const kind of MCGUFFINS) {
+    const r = candidates.splice(rng.int(candidates.length), 1)[0];
+    if (!r) break;
+    const item = makeItem(nextItemId++, kind);
+    const spots = hiding.filter((f) => f.room === r.index);
+    if (spots.length) {
+      const f = rng.pick(spots);
+      containers.set(f.id, [...(containers.get(f.id) ?? []), item]);
+    } else {
+      floor.push({ item, pos: floorSpot(rng, r.bounds), room: r.index });
     }
   }
   // Never lock a spawn room's doors at the start.
@@ -68,6 +77,16 @@ export function placeItems(b: Building, secretSeed: number): ItemLayout {
     )
     .map((d) => d.id);
   return { containers, floor, lockedDoors, nextItemId };
+}
+
+/** A random spot on a room's floor, clear of the wall furniture. */
+function floorSpot(rng: Rng, bounds: { min: Vec3; max: Vec3 }): Vec3 {
+  const m = 1.5;
+  return {
+    x: bounds.min.x + m + rng.next() * (bounds.max.x - bounds.min.x - 2 * m),
+    y: bounds.min.y,
+    z: bounds.min.z + m + rng.next() * (bounds.max.z - bounds.min.z - 2 * m),
+  };
 }
 
 function pointInRoom(bounds: { min: Vec3; max: Vec3 }, p: Vec3): boolean {

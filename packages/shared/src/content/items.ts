@@ -5,6 +5,8 @@ export interface ItemDef {
   uses?: number;
   /** Placeholder colour for the floor pickup. */
   color: number;
+  /** One of the four objectives. */
+  mcguffin?: true;
 }
 
 export const ITEMS = {
@@ -24,9 +26,21 @@ export const ITEMS = {
   snapTrap: { name: 'Snap trap', color: 0xb03020 },
   /** Reveals traps in your room for a few seconds. */
   scanner: { name: 'Trap scanner', uses: 3, color: 0x30a0c0 },
+  // The match objectives (CONTENT.md, M1 set).
+  gizmo: { name: 'The gizmo', color: 0xffd700, mcguffin: true },
+  nuclearCodes: { name: 'The nuclear codes', color: 0xffd700, mcguffin: true },
+  tape: { name: 'The tape', color: 0xffd700, mcguffin: true },
+  chiliRecipe: { name: 'The best damn chili recipe in the world', color: 0xffd700, mcguffin: true },
 } as const satisfies Record<string, ItemDef>;
 
 export type ItemKind = keyof typeof ITEMS;
+
+/** The four mcguffins every M1 match hides. */
+export const MCGUFFINS: readonly ItemKind[] = ['gizmo', 'nuclearCodes', 'tape', 'chiliRecipe'];
+
+export function isMcguffin(kind: ItemKind): boolean {
+  return (ITEMS[kind] as ItemDef).mcguffin === true;
+}
 
 export function isItemKind(v: unknown): v is ItemKind {
   return typeof v === 'string' && Object.hasOwn(ITEMS, v);
