@@ -1,0 +1,131 @@
+* {
+  box-sizing: border-box;
+}
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: #0b0b10;
+  color: #e8e4d8;
+  font-family: 'Courier New', ui-monospace, monospace;
+  overflow: hidden;
+}
+#view {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  display: block;
+}
+#ui {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+#ui > * {
+  pointer-events: auto;
+}
+.panel {
+  background: rgba(14, 14, 22, 0.92);
+  border: 2px solid #c9a227;
+  padding: 24px 28px;
+  min-width: min(380px, 92vw);
+  max-width: 92vw;
+  text-align: center;
+}
+.panel h1 {
+  margin: 0 0 4px;
+  letter-spacing: 4px;
+  color: #c9a227;
+}
+.panel .sub {
+  margin: 0 0 18px;
+  opacity: 0.7;
+  font-size: 12px;
+}
+.row {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  margin: 10px 0;
+  flex-wrap: wrap;
+}
+button,
+input {
+  font: inherit;
+  font-size: 16px;
+  padding: 10px 14px;
+  border: 2px solid #c9a227;
+  background: #1c1c28;
+  color: #e8e4d8;
+}
+button {
+  cursor: pointer;
+}
+button:hover:not(:disabled),
+button.selected {
+  background: #c9a227;
+  color: #111;
+}
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+input {
+  width: 7em;
+  text-transform: uppercase;
+  text-align: center;
+  letter-spacing: 4px;
+}
+.code {
+  font-size: 48px;
+  letter-spacing: 12px;
+  color: #c9a227;
+  margin: 8px 0;
+}
+.players {
+  list-style: none;
+  padding: 0;
+  margin: 12px 0;
+}
+.error {
+  color: #ff6b5b;
+  min-height: 1.2em;
+}
+.build {
+  position: fixed;
+  bottom: 6px;
+  right: 8px;
+  font-size: 11px;
+  opacity: 0.5;
+}
+#hud {
+  position: fixed;
+  top: 8px;
+  left: 10px;
+  font-size: 13px;
+  text-shadow: 1px 1px 0 #000;
+  pointer-events: none;
+}
+.crosshair {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  margin: -3px 0 0 -3px;
+  background: #e8e4d8;
+  pointer-events: none;
+}
+.hint {
+  position: fixed;
+  bottom: 18%;
+  width: 100%;
+  text-align: center;
+  pointer-events: none;
+  text-shadow: 1px 1px 0 #000;
+}

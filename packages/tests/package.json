@@ -1,0 +1,11 @@
+{
+  "name": "@spycraft/tests",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@spycraft/server": "*",
+    "@spycraft/shared": "*",
+    "ws": "^8.23.4"
+  }
+}
