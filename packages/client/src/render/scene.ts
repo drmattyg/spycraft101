@@ -61,7 +61,7 @@ export class GameScene {
       new THREE.MeshBasicMaterial({ color: 0x6e6a5e }),
     );
     ceiling.rotation.x = Math.PI / 2;
-    ceiling.position.y = room.height;
+    ceiling.position.set(s / 2, room.height, s / 2);
     this.scene.add(ceiling);
     room.walls.forEach((w, i) => this.addBox(w, i % 2 ? 0x8a9a7b : 0x7b8a9a));
     for (const f of room.furniture) this.addBox(f, 0x9c6b30);
