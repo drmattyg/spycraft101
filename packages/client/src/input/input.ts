@@ -1,4 +1,5 @@
 import { BUTTON, wrapAngle } from '@spycraft/shared';
+import { TouchControls } from './touch.ts';
 
 /** Device-independent player intent. Keyboard/mouse feed it now; gamepad and touch later. */
 export interface Actions {
@@ -68,8 +69,11 @@ export class InputController {
   private padWas: boolean[] = [];
   /** Name of the last controller that sent input, for the HUD. */
   gamepad: string | null = null;
+  /** On-screen controls, on touch devices only. */
+  readonly touch: TouchControls | null = null;
 
   constructor(private readonly canvas: HTMLCanvasElement) {
+    if (TouchControls.wanted()) this.touch = new TouchControls((p) => this.presses.push(p));
     window.addEventListener('keydown', (e) => {
       if (e.target instanceof HTMLInputElement) return;
       if (!e.repeat) {
@@ -100,7 +104,7 @@ export class InputController {
     });
     canvas.addEventListener('mousedown', (e) => {
       if (document.pointerLockElement !== canvas) {
-        void canvas.requestPointerLock?.();
+        if (!this.touch) void canvas.requestPointerLock?.();
         return;
       }
       if (e.button === 0) this.mouseFire = true;
@@ -128,6 +132,15 @@ export class InputController {
     const k = (c: string) => (this.keys.has(c) ? 1 : 0);
     let turn = (k('ArrowLeft') - k('ArrowRight')) * KEY_TURN_SPEED;
     let { moveX, moveZ, buttons } = this.kb;
+    const touch = this.touch;
+    if (touch) {
+      if (touch.moveX || touch.moveZ) {
+        moveX = touch.moveX;
+        moveZ = touch.moveZ;
+      }
+      buttons |= touch.buttons;
+      this.actions.yaw = wrapAngle(this.actions.yaw + touch.takeTurn());
+    }
     const pad = this.readPad();
     if (pad) {
       const lx = deadzone(pad.axes[0] ?? 0);
