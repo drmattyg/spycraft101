@@ -82,6 +82,15 @@ const debug: DebugState = {
 const socket = new GameSocket();
 const input = new InputController(canvas);
 const sfx = new SoundBoard();
+if (input.touch) {
+  document.body.classList.add('touch');
+  document.body.append(
+    Object.assign(document.createElement('div'), {
+      id: 'rotate',
+      textContent: 'Turn your phone sideways to play.',
+    }),
+  );
+}
 for (const ev of ['pointerdown', 'keydown'] as const)
   window.addEventListener(ev, () => sfx.unlock(), { capture: true });
 let scene: GameScene | null = null;
@@ -252,10 +261,12 @@ function startMatch(seed: number, state: MoverState, ackSeq: number): void {
   }
   hud.hidden = false;
   document.body.append(crosshair);
+  if (input.touch) document.body.append(input.touch.root);
   hint = Object.assign(document.createElement('div'), {
     className: 'hint',
-    textContent:
-      'Click to look around (or use a controller). Click to fire. WASD move, Space jump, E use/search, F lock with a key, 1-5 weapons, M map, Tab crafting, T place trap, G scanner. H for all controls.',
+    textContent: input.touch
+      ? 'Left thumb: move. Drag on the right: turn. Tap ? for all controls.'
+      : 'Click to look around (or use a controller). Click to fire. WASD move, Space jump, E use/search, F lock with a key, 1-5 weapons, M map, Tab crafting, T place trap, G scanner. H for all controls.',
   });
   document.body.append(hint);
   lastFrame = performance.now();
@@ -648,6 +659,15 @@ function inventoryLine(): string {
   );
 }
 
+/** Prompts name keyboard keys; on a phone, name the on-screen buttons instead. */
+function touchLabels(text: string): string {
+  return text
+    .replace(/\[E\]/g, '[USE]')
+    .replace(/\[F\]/g, '[KEY]')
+    .replace(/\[T\]/g, '[TRAP]')
+    .replace(/\[X\]/g, '[✕]');
+}
+
 const BUSY_TEXT = {
   kick: 'Kicking',
   safe: 'Cracking the safe',
@@ -733,7 +753,8 @@ function frame(now: number): void {
     y: mover.pos.y + correction.y,
     z: mover.pos.z + correction.z,
   };
-  if (hint && (input.pointerLocked || input.gamepad || !helpPanel.hidden)) {
+  const touched = !!input.touch && (input.actions.moveX !== 0 || input.actions.moveZ !== 0);
+  if (hint && (input.pointerLocked || input.gamepad || touched || !helpPanel.hidden)) {
     hint.remove();
     hint = null;
   }
@@ -757,11 +778,12 @@ function frame(now: number): void {
   hud.textContent =
     `${roomLabel(b, room)}  ping ${ping}ms${lag}${clock}${pad}\n` +
     `Mcguffins ${got}/${MCGUFFINS.length}${got === MCGUFFINS.length ? '  Get to the helicopter on the roof!' : ''}\n` +
-    `HP ${me.hp}${me.snared > 0 ? '  SNARED' : ''}   ${WEAPONS[held].name}${ammo}   [1-5/Q switch]\n${inventoryLine()}`;
+    `HP ${me.hp}${me.snared > 0 ? '  SNARED' : ''}   ${WEAPONS[held].name}${ammo}${input.touch ? '' : '   [1-5/Q switch]'}\n${inventoryLine()}`;
   const label = busy
     ? `${BUSY_TEXT[busy.kind]}… ${Math.round(busy.progress * 100)}%`
     : promptFor(b, { ...mover, yaw: input.actions.yaw });
-  if (prompt.textContent !== label) prompt.textContent = label;
+  const shown = input.touch ? touchLabels(label) : label;
+  if (prompt.textContent !== shown) prompt.textContent = shown;
   prompt.style.setProperty('--progress', busy ? String(busy.progress) : '0');
   prompt.classList.toggle('busy', !!busy);
   if (map?.open) map.draw(mover.pos, input.actions.yaw, room);
@@ -785,6 +807,7 @@ function frame(now: number): void {
   drawCraft();
   scene?.setViewModel(heldKind());
   crosshair.hidden = debug.phase !== 'playing';
+  if (input.touch) input.touch.root.hidden = debug.phase !== 'playing';
   deathPanel.hidden = !me.dead;
   if (me.dead) deathPanel.textContent = `You are dead. Respawning in ${Math.ceil(me.respawnIn)}…`;
   scene?.setVisibleRooms(visibleRooms(b, room));

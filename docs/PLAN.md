@@ -64,7 +64,7 @@ Goal: two browsers connect to a hosted URL and see each other move as boxes in o
 | 1.6 Win loop        | Mcguffins, helicopter, optional timer, end screen, rematch.                                                         | A match can be won and restarted.                                                            |
 | 1.7 Playtest polish | Gamepad support, HUD, placeholder sounds, balance pass, solo practice.                                              | Matt and a friend can play a full match on laptops, with keyboard and mouse or a controller. |
 
-Not in M1: lockpicking, disarming, status effects beyond the snap trap's snare, touch controls, real art, TV video.
+Not in M1: lockpicking, disarming, status effects beyond the snap trap's snare, real art, TV video. Basic touch controls (thumb stick, drag to turn, on-screen buttons) were pulled forward after M1 at Matt's request on 2026-12-20, so he can playtest from his phone; the rest of the iPhone milestone (installable web app, native wrapper) stays later.
 
 ### M2: More traps
 
