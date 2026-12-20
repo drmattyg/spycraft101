@@ -32,12 +32,14 @@ import {
   type BagState,
   type Item,
   type SelfStatus,
+  type SoundKind,
   type TrapState,
   type WeaponKind,
   type MoverState,
   type SnapshotMsg,
   type Vec3,
 } from '@spycraft/shared';
+import { SoundBoard, type Sfx } from './audio/sfx.ts';
 import { InputController } from './input/input.ts';
 import { GameSocket } from './net/socket.ts';
 import { GameScene } from './render/scene.ts';
@@ -79,6 +81,9 @@ const debug: DebugState = {
 
 const socket = new GameSocket();
 const input = new InputController(canvas);
+const sfx = new SoundBoard();
+for (const ev of ['pointerdown', 'keydown'] as const)
+  window.addEventListener(ev, () => sfx.unlock(), { capture: true });
 let scene: GameScene | null = null;
 let building: Building | null = null;
 let map: MapView | null = null;
@@ -154,10 +159,12 @@ socket.onMessage((msg) => {
       onSnapshot(msg);
       return;
     case 'matchEnd':
-      debug.phase = 'ended';
       document.exitPointerLock?.();
       craftPanel.hidden = true;
+      if (debug.phase !== 'ended' || !ui.querySelector('#end'))
+        sfx.play(msg.winner === debug.playerId ? 'win' : 'lose');
       endScreen(ui, msg, debug.playerId, soloMatch, () => socket.send({ t: 'rematch' }));
+      debug.phase = 'ended';
       return;
     case 'pong':
       ping = Math.round(performance.now() - msg.clientTime);
@@ -248,7 +255,7 @@ function startMatch(seed: number, state: MoverState, ackSeq: number): void {
   hint = Object.assign(document.createElement('div'), {
     className: 'hint',
     textContent:
-      'Click to look around. Click to fire. WASD move, Space jump, E use/search, F lock with a key, 1-5 weapons, M map, Tab crafting, T place trap, G scanner.',
+      'Click to look around (or use a controller). Click to fire. WASD move, Space jump, E use/search, F lock with a key, 1-5 weapons, M map, Tab crafting, T place trap, G scanner. H for all controls.',
   });
   document.body.append(hint);
   lastFrame = performance.now();
@@ -284,7 +291,9 @@ function onSnapshot(s: SnapshotMsg): void {
   bags = s.bags;
   traps = s.traps;
   timeLeft = s.timeLeft;
-  for (const e of s.events) onEvent(e);
+  // A shot you can see already makes its own bang; don't play the distant one too.
+  const sawShot = s.events.some((e) => e.t === 'shot');
+  for (const e of s.events) onEvent(e, sawShot);
   const before = predictor.state.pos;
   const after = predictor.reconcile(s.you, s.ackSeq).pos;
   correction = {
@@ -391,28 +400,63 @@ const SOUND_TEXT = {
   snap: (w: string) => `SNAP! A trap went off on ${w}.`,
 };
 
-function onEvent(e: GameEvent): void {
+const WEAPON_SFX: Record<WeaponKind, Sfx> = {
+  fists: 'swing',
+  pipe: 'swing',
+  handgun: 'handgun',
+  revolver: 'revolver',
+  shotgun: 'shotgun',
+};
+const SOUND_SFX: Record<SoundKind, Sfx> = {
+  kick: 'kick',
+  doorBreak: 'doorBreak',
+  gunshot: 'revolver',
+  punch: 'punch',
+  arming: 'arming',
+  snap: 'snap',
+};
+
+/** Loudness by how many rooms away a sound is (floors count as steps). */
+function loudness(room: number): number {
+  const b = building;
+  const here = b?.rooms[roomAt(predictor?.state.pos ?? { x: 0, y: 0, z: 0 })];
+  const there = b?.rooms[room];
+  if (!here || !there) return 0.4;
+  const d =
+    Math.abs(here.ix - there.ix) +
+    Math.abs(here.iz - there.iz) +
+    Math.abs(here.floor - there.floor);
+  return 1 / (1 + d);
+}
+
+function onEvent(e: GameEvent, sawShot = false): void {
   switch (e.t) {
     case 'message':
       say(e.text);
       return;
     case 'sound':
       say(SOUND_TEXT[e.sound](floorName(e.room)));
+      if (!(sawShot && e.sound === 'gunshot')) sfx.play(SOUND_SFX[e.sound], loudness(e.room));
       return;
     case 'searched':
       if (e.found.length === 0 && e.furnitureId >= 0) searchedEmpty.add(e.furnitureId);
+      if (e.found.length) sfx.play('pickup');
       return;
     case 'shot':
       scene?.addTracer(e.from, e.to);
+      if (e.by !== debug.playerId) sfx.play(WEAPON_SFX[e.weapon]);
       return;
     case 'hurt':
       flashScreen('rgba(200,0,0,0.45)');
+      sfx.play('hurt');
       return;
     case 'hitConfirm':
+      sfx.play('hit');
       crosshair.classList.add('hit');
       setTimeout(() => crosshair.classList.remove('hit'), 150);
       return;
     case 'died':
+      sfx.play('died');
       say(e.by ? 'You were killed. Your things are in a bag where you fell.' : 'You died.');
       return;
     case 'killed':
@@ -489,6 +533,48 @@ function promptFor(b: Building, mover: MoverState): string {
   return `[E] ${d?.open ? 'close' : 'open'} door${key}${rig}`;
 }
 
+const helpPanel = document.createElement('div');
+helpPanel.id = 'help';
+helpPanel.hidden = true;
+document.body.append(helpPanel);
+const CONTROLS: [string, string, string][] = [
+  ['Move', 'WASD / arrows', 'Left stick'],
+  ['Turn', 'Mouse (click to capture) / ← →', 'Right stick'],
+  ['Fire', 'Left click / J / Ctrl', 'ZR or ZL'],
+  ['Jump', 'Space', 'B (bottom)'],
+  ['Use, open, search, kick', 'E', 'A (right)'],
+  ['Lock or unlock with a key', 'F', 'Y (left)'],
+  ['Next weapon', 'Q / wheel', 'X (top)'],
+  ['Pick weapon', '1-5', 'D-pad'],
+  ['Place trap', 'T', 'L'],
+  ['Scanner', 'G', 'R'],
+  ['Crafting', 'Tab, then 1/2 or click', '+, then d-pad up/right'],
+  ['Cancel', 'X / Esc', 'Left stick click'],
+  ['Map', 'M', '−'],
+  ['This help', 'H', 'Home'],
+];
+function toggleHelp(): void {
+  helpPanel.hidden = !helpPanel.hidden;
+  if (helpPanel.hidden) return;
+  craftPanel.hidden = true;
+  const cell = (tag: string, text: string) =>
+    Object.assign(document.createElement(tag), { textContent: text });
+  const table = document.createElement('table');
+  const head = document.createElement('tr');
+  head.append(cell('th', ''), cell('th', 'Keyboard and mouse'), cell('th', 'Controller'));
+  table.append(head);
+  for (const row of CONTROLS) {
+    const tr = document.createElement('tr');
+    tr.append(...row.map((t) => cell('td', t)));
+    table.append(tr);
+  }
+  const goal = cell(
+    'p',
+    'Find the four mcguffins on floors 2 and 3, then climb to the roof and step onto the helipad.',
+  );
+  helpPanel.replaceChildren(cell('h2', 'Controls  (H to close)'), goal, table);
+}
+
 const craftPanel = document.createElement('div');
 craftPanel.id = 'craft';
 craftPanel.hidden = true;
@@ -498,6 +584,7 @@ let craftKey = '';
 function toggleCraft(): void {
   craftPanel.hidden = !craftPanel.hidden;
   craftKey = '';
+  if (!craftPanel.hidden) helpPanel.hidden = true;
   if (!craftPanel.hidden) document.exitPointerLock?.();
 }
 
@@ -572,7 +659,12 @@ function frame(now: number): void {
   const dt = Math.min(now - lastFrame, 250);
   lastFrame = now;
   for (const p of input.poll(dt / 1000)) {
+    if (p === 'use' && debug.phase === 'ended') {
+      ui.querySelector<HTMLButtonElement>('#rematch')?.click();
+      continue;
+    }
     if (p === 'craft') toggleCraft();
+    if (p === 'help') toggleHelp();
     if (p === 'placeTrap') {
       const t = trapItem();
       if (t) socket.send({ t: 'action', kind: 'placeTrap', itemId: t.id });
@@ -582,6 +674,7 @@ function frame(now: number): void {
     if (p === 'cancel') {
       if (me.placing) socket.send({ t: 'action', kind: 'cancelPlacement' });
       if (!craftPanel.hidden) toggleCraft();
+      if (!helpPanel.hidden) toggleHelp();
     }
     if (p.startsWith('slot') && !craftPanel.hidden) {
       const r = RECIPES[Number(p.slice(4)) - 1];
@@ -621,7 +714,10 @@ function frame(now: number): void {
       ...(a.buttons & BUTTON.fire ? { viewTick } : {}),
     };
     if (a.buttons & BUTTON.fire && localCooldown <= 0 && !me.dead) {
-      localCooldown = WEAPONS[heldKind()].cooldown;
+      const kind = heldKind();
+      localCooldown = WEAPONS[kind].cooldown;
+      const rounds = inventory.find((i) => i.id === me.equipped)?.uses;
+      sfx.play(rounds === 0 ? 'click' : WEAPON_SFX[kind]);
       scene?.recoilKick();
     }
     predictor.apply(cmd);
@@ -637,7 +733,7 @@ function frame(now: number): void {
     y: mover.pos.y + correction.y,
     z: mover.pos.z + correction.z,
   };
-  if (hint && input.pointerLocked) {
+  if (hint && (input.pointerLocked || input.gamepad || !helpPanel.hidden)) {
     hint.remove();
     hint = null;
   }
@@ -653,12 +749,13 @@ function frame(now: number): void {
     timeLeft === null
       ? ''
       : `   ${Math.floor(timeLeft / 60)}:${String(Math.floor(timeLeft % 60)).padStart(2, '0')}`;
+  const pad = input.gamepad ? '  [controller]' : '';
   const lag = socket.lagMs ? ` (+${socket.lagMs * 2} sim)` : '';
   const held = heldKind();
   const heldItem = inventory.find((i) => i.id === me.equipped);
   const ammo = heldItem?.uses !== undefined ? ` (${heldItem.uses})` : '';
   hud.textContent =
-    `${roomLabel(b, room)}  ping ${ping}ms${lag}${clock}\n` +
+    `${roomLabel(b, room)}  ping ${ping}ms${lag}${clock}${pad}\n` +
     `Mcguffins ${got}/${MCGUFFINS.length}${got === MCGUFFINS.length ? '  Get to the helicopter on the roof!' : ''}\n` +
     `HP ${me.hp}${me.snared > 0 ? '  SNARED' : ''}   ${WEAPONS[held].name}${ammo}   [1-5/Q switch]\n${inventoryLine()}`;
   const label = busy

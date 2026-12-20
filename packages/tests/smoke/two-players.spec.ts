@@ -18,6 +18,18 @@ const state = (p: Page) =>
 test('two players join, move, open a door, and use the map', async ({ browser }) => {
   const a = await (await browser.newContext()).newPage();
   const b = await (await browser.newContext()).newPage();
+  // B plays with a fake controller: tests set its stick and buttons through window.__pad.
+  await b.addInitScript(() => {
+    const pad = {
+      id: 'Fake Pro Controller (STANDARD GAMEPAD)',
+      connected: true,
+      mapping: 'standard',
+      axes: [0, 0, 0, 0],
+      buttons: Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })),
+    };
+    (window as unknown as { __pad: typeof pad }).__pad = pad;
+    navigator.getGamepads = () => [pad as unknown as Gamepad];
+  });
 
   // Player A plays with 75 ms added each way (150 ms round trip).
   await a.goto('/?lag=75');
@@ -45,6 +57,31 @@ test('two players join, move, open a door, and use the map', async ({ browser })
   // Opposite corners of the building: neither is sent the other's position.
   expect((await state(b)).others).toEqual([]);
   await b.screenshot({ path: `${SHOTS}/3-spawn.png` });
+
+  // B: the controller's left stick walks, + opens crafting, Home shows the controls.
+  type Pad = { axes: number[]; buttons: { pressed: boolean; value: number }[] };
+  const setPad = (f: (p: Pad) => void) =>
+    b.evaluate((src) => {
+      const pad = (window as unknown as { __pad: Pad }).__pad;
+      new Function('p', src)(pad);
+    }, `(${f.toString()})(p)`);
+  await expect(b.locator('#hud')).toContainText('[controller]');
+  const bStart = (await state(b)).self!.pos;
+  await setPad((p) => (p.axes[1] = -1));
+  await expect
+    .poll(async () => {
+      const now = (await state(b)).self!.pos;
+      return Math.hypot(now.x - bStart.x, now.z - bStart.z);
+    })
+    .toBeGreaterThan(0.5);
+  await setPad((p) => (p.axes[1] = 0));
+  await setPad((p) => (p.buttons[9]!.pressed = true));
+  await expect(b.locator('#craft')).toBeVisible();
+  await setPad((p) => (p.buttons[9]!.pressed = false));
+  await setPad((p) => (p.buttons[16]!.pressed = true));
+  await expect(b.locator('#help')).toBeVisible();
+  await b.screenshot({ path: `${SHOTS}/3b-controls.png` });
+  await setPad((p) => (p.buttons[16]!.pressed = false));
 
   // A spawns facing a door. With 150 ms round trip, prediction moves A at once,
   // well before the server has seen the input.
