@@ -20,6 +20,8 @@ export interface ServerOptions {
   staticDir?: string;
   /** Shown in the lobby so testers know which build they are playing. */
   build?: string;
+  /** Lets createMatch fix the seeds. Tests only, never in production. */
+  allowFixedSeeds?: boolean;
 }
 
 export interface RunningServer {
@@ -131,7 +133,10 @@ export function startServer(opts: ServerOptions): Promise<RunningServer> {
       switch (msg.t) {
         case 'createMatch':
           if (match) return;
-          s.match = lobby.create(msg.solo);
+          s.match = lobby.create(
+            msg.solo,
+            opts.allowFixedSeeds ? { seed: msg.seed, itemSeed: msg.itemSeed } : {},
+          );
           s.match.add(link, msg.avatar);
           return;
         case 'joinMatch': {

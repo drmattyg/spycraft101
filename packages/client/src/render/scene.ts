@@ -2,12 +2,14 @@ import * as THREE from 'three';
 import {
   AVATARS,
   FURNITURE,
+  ITEMS,
   ROOF_INDEX,
   TUNING,
   type Aabb,
   type Building,
   type DoorInfo,
   type EntityState,
+  type ItemKind,
   type Vec3,
 } from '@spycraft/shared';
 
@@ -37,6 +39,7 @@ function boxMesh(b: Aabb, material: THREE.Material): THREE.Mesh {
 interface DoorView {
   info: DoorInfo;
   pivot: THREE.Group;
+  knob: THREE.Mesh;
 }
 
 export class GameScene {
@@ -46,6 +49,7 @@ export class GameScene {
   private others = new Map<string, THREE.Group>();
   private roomGroups: THREE.Group[] = [];
   private doors: DoorView[] = [];
+  private floorItemMeshes = new Map<number, THREE.Mesh>();
   private building: Building | null = null;
   private mats = new Map<number, THREE.Material>();
   private fog = new THREE.Fog(COLORS.dark, 8, 26);
@@ -198,13 +202,49 @@ export class GameScene {
       );
       pivot.add(knob);
       this.scene.add(pivot);
-      this.doors.push({ info: d, pivot });
+      this.doors.push({ info: d, pivot, knob });
     }
   }
 
-  setDoorOpen(id: number, open: boolean): void {
+  setDoor(id: number, state: { open: boolean; locked: boolean; broken: boolean }): void {
     const d = this.doors[id];
-    if (d) d.pivot.rotation.y = open ? -Math.PI / 2 : 0;
+    if (!d) return;
+    if (state.broken) {
+      // Smashed to splinters: just an empty doorway now.
+      for (const c of d.pivot.children) c.visible = false;
+      return;
+    }
+    d.pivot.rotation.set(0, state.open ? -Math.PI / 2 : 0, 0);
+    d.knob.material = this.mat(state.locked ? 0xb03020 : 0xc9a227);
+  }
+
+  /** Items lying on the floor where you can see them. */
+  setFloorItems(items: { id: number; kind: ItemKind; pos: Vec3 }[]): void {
+    const seen = new Set<number>();
+    for (const it of items) {
+      seen.add(it.id);
+      let m = this.floorItemMeshes.get(it.id);
+      if (!m) {
+        m = boxMesh(
+          { min: { x: -0.15, y: 0, z: -0.08 }, max: { x: 0.15, y: 0.06, z: 0.08 } },
+          this.mat(ITEMS[it.kind].color, true),
+        );
+        this.scene.add(m);
+        this.floorItemMeshes.set(it.id, m);
+      }
+      m.position.set(
+        it.pos.x,
+        it.pos.y + 0.03 + Math.sin(performance.now() / 300 + it.id) * 0.03,
+        it.pos.z,
+      );
+      m.rotation.y += 0.02;
+    }
+    for (const [id, m] of this.floorItemMeshes) {
+      if (!seen.has(id)) {
+        this.scene.remove(m);
+        this.floorItemMeshes.delete(id);
+      }
+    }
   }
 
   /** Shows only the given rooms, plus doors touching them. */

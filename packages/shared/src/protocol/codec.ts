@@ -35,9 +35,14 @@ export function decodeClientMessage(data: string): ClientMessage | null {
         ? { t: 'hello', protocol: raw.protocol, token: raw.token }
         : { t: 'hello', protocol: raw.protocol };
     case 'createMatch':
-      return isAvatarId(raw.avatar)
-        ? { t: 'createMatch', avatar: raw.avatar, solo: raw.solo === true }
-        : null;
+      if (!isAvatarId(raw.avatar)) return null;
+      return {
+        t: 'createMatch',
+        avatar: raw.avatar,
+        solo: raw.solo === true,
+        ...(Number.isInteger(raw.seed) ? { seed: raw.seed as number } : {}),
+        ...(Number.isInteger(raw.itemSeed) ? { itemSeed: raw.itemSeed as number } : {}),
+      };
     case 'joinMatch':
       return typeof raw.code === 'string' && isAvatarId(raw.avatar)
         ? { t: 'joinMatch', code: raw.code.toUpperCase().slice(0, 8), avatar: raw.avatar }
@@ -53,7 +58,7 @@ export function decodeClientMessage(data: string): ClientMessage | null {
       return { t: 'input', cmds };
     }
     case 'action':
-      return raw.kind === 'use' ? { t: 'action', kind: raw.kind } : null;
+      return raw.kind === 'use' || raw.kind === 'useKey' ? { t: 'action', kind: raw.kind } : null;
     case 'ping':
       return typeof raw.clientTime === 'number' ? { t: 'ping', clientTime: raw.clientTime } : null;
     default:

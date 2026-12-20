@@ -10,7 +10,7 @@ export interface Actions {
 }
 
 /** One-shot presses, consumed by the game loop. */
-export type Press = 'use' | 'map';
+export type Press = 'use' | 'useKey' | 'map';
 
 const MOUSE_SENSITIVITY = 0.0025;
 const KEY_TURN_SPEED = 2.5; // rad/s for Q/E-less arrow turning
@@ -26,6 +26,7 @@ export class InputController {
       if (!e.repeat) {
         if (e.code === 'KeyE') this.presses.push('use');
         if (e.code === 'KeyM') this.presses.push('map');
+        if (e.code === 'KeyF') this.presses.push('useKey');
       }
       if (e.code === 'Space') e.preventDefault();
       this.keys.add(e.code);

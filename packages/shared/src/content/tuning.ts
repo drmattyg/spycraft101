@@ -49,6 +49,24 @@ export const TUNING = {
     furnitureSlotOffset: 2.4,
     fireExtinguisherChance: 0.3,
   },
+  items: {
+    /** Bag slots. */
+    bagSize: 12,
+    /** Chance a spawned item goes in a container rather than on the floor. */
+    containerChance: 0.6,
+    /** Seconds to search a container. */
+    searchTime: 1,
+    /** Seconds to open a wall safe (behind a painting). Needs the lockpick from M2. */
+    safeTime: 3,
+    /** Seconds per kick at a locked door. */
+    kickTime: 1,
+    /** Chance each kick breaks a locked door. */
+    kickBreakChance: 0.35,
+    /** A timed action is cancelled if you move further than this from where it started. */
+    actionMoveTolerance: 0.75,
+    /** Chance each door starts the match locked. */
+    initiallyLockedChance: 0.1,
+  },
   player: {
     radius: 0.35,
     height: 1.7,
