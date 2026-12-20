@@ -13,3 +13,9 @@ Small choices made by build agents without asking Matt. One line each: date, cho
 - 2026-12-20: Render deploys with `autoDeployTrigger: checksPass`, so a commit on main only goes live after CI passes.
 - 2026-12-20: Smoke-test screenshots are committed under `docs/screenshots/<phase>/` so PR descriptions can show them on a phone; CI also uploads them as an artifact.
 - 2026-12-20: Client exposes read-only `window.__spycraft` state for the browser smoke test.
+- 2026-12-20: Phase 1.1: clients regenerate the building from the match seed instead of receiving geometry, so `matchStart` stays tiny. The protocol version check guarantees both sides run the same generator.
+- 2026-12-20: Phase 1.1: doors start closed and open or close with E (server decides the target from its own position and aim). Open doors have no collision. Snapshots only carry door states for your own room, so far-off doors don't reveal the opponent.
+- 2026-12-20: Phase 1.1: ladders stand in a room corner under a 1.2 m hatch. On a ladder, forward climbs, back descends and letting go slides down slowly; step sideways off the top.
+- 2026-12-20: Phase 1.1: each room owns half of every shared wall and slab, so rooms can be shown or hidden independently. Drawn: your room, rooms through open doors, and rooms joined by a ladder.
+- 2026-12-20: Phase 1.1: spawns are the centres of the two opposite ground-floor corner rooms, facing a door. Furniture sits in wall slots either side of each wall's centre, so doorways stay clear.
+- 2026-12-20: Phase 1.1: arrow keys left/right turn, for playing without pointer lock.

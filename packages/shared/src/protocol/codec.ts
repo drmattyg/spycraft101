@@ -49,6 +49,8 @@ export function decodeClientMessage(data: string): ClientMessage | null {
         .map((c) => sanitizeInput(c as Partial<InputCommand>));
       return { t: 'input', cmds };
     }
+    case 'action':
+      return raw.kind === 'use' ? { t: 'action', kind: raw.kind } : null;
     case 'ping':
       return typeof raw.clientTime === 'number' ? { t: 'ping', clientTime: raw.clientTime } : null;
     default:

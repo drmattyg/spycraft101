@@ -129,3 +129,13 @@ input {
   pointer-events: none;
   text-shadow: 1px 1px 0 #000;
 }
+#map {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  max-width: 96vw;
+  border: 2px solid #c9a227;
+  image-rendering: pixelated;
+  pointer-events: none;
+}
