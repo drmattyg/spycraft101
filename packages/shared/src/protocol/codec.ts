@@ -79,9 +79,15 @@ export function decodeClientMessage(data: string): ClientMessage | null {
         raw.kind === 'use' ||
         raw.kind === 'useKey' ||
         raw.kind === 'useScanner' ||
-        raw.kind === 'cancelPlacement'
+        raw.kind === 'cancelPlacement' ||
+        raw.kind === 'cancelBusy'
       ) {
         return { t: 'action', kind: raw.kind };
+      }
+      if (raw.kind === 'pickPress') {
+        return typeof raw.time === 'number' && Number.isFinite(raw.time)
+          ? { t: 'action', kind: 'pickPress', time: raw.time }
+          : null;
       }
       if (raw.kind === 'craft') {
         return typeof raw.recipe === 'string'

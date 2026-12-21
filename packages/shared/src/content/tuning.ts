@@ -16,6 +16,19 @@ export const TUNING = {
     /** Remote players are drawn this far in the past, so there are snapshots either side. */
     interpolationDelayMs: 100,
   },
+  lockpick: {
+    /** Rings to set = lock level + this. */
+    extraRings: 1,
+    /** Width of the notch you must line up with the pin, radians. */
+    notchWidth: 0.6,
+    /** Ring speeds, radians per second (direction is random). */
+    minSpeed: 1.6,
+    maxSpeed: 3.2,
+    /** Seconds before you give up. */
+    timeLimit: 20,
+    /** A press may claim a time this far ahead of the server's clock (network jitter). */
+    pressSlack: 0.35,
+  },
   win: {
     /** Mcguffins you must carry to board the helicopter. */
     mcguffinsNeeded: 4,
@@ -66,14 +79,17 @@ export const TUNING = {
     containerChance: 0.25,
     /** Seconds to search a container. */
     searchTime: 1,
-    /** Seconds to open a wall safe (behind a painting). Needs the lockpick from M2. */
-    safeTime: 3,
     /** Seconds per kick at a locked door. */
     kickTime: 1,
     /** Chance each kick breaks a locked door. */
     kickBreakChance: 0.35,
     /** A timed action is cancelled if you move further than this from where it started. */
     actionMoveTolerance: 0.75,
+    /** Lock level of a door you lock with a key, and of every wall safe. */
+    keyLockLevel: 2,
+    safeLockLevel: 2,
+    /** Doors that start locked get a level from 1 to this. */
+    maxLockLevel: 3,
     /** Chance each door starts the match locked. */
     initiallyLockedChance: 0.1,
   },

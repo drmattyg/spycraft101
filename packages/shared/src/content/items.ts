@@ -24,6 +24,8 @@ export const ITEMS = {
   // Crafted traps, ready to place.
   doorGunTrap: { name: 'Door-gun trap', color: 0xb03020 },
   snapTrap: { name: 'Snap trap', color: 0xb03020 },
+  /** Opens locked doors quietly and cracks wall safes. A use is spent on each success. */
+  lockpick: { name: 'Lockpick', uses: 4, color: 0xb0b0c0 },
   /** Reveals traps in your room for a few seconds. */
   scanner: { name: 'Trap scanner', uses: 3, color: 0x30a0c0 },
   // The match objectives (CONTENT.md, M1 set).
@@ -65,4 +67,5 @@ export const ITEM_SPAWNS: { kind: ItemKind; count: number }[] = [
   { kind: 'string', count: 3 },
   { kind: 'springSnap', count: 3 },
   { kind: 'scanner', count: 2 },
+  { kind: 'lockpick', count: 3 },
 ];

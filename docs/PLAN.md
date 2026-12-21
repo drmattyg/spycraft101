@@ -186,7 +186,7 @@ Message sketch (exact shapes live in `shared/protocol`):
 - Interact key targets whatever is under the crosshair within reach. Searching furniture takes about 1 s and reveals its contents to you only.
 - Keys: 3 uses, lock or unlock a door you are facing.
 - Kick: interact with a locked door to kick it, about 1 s per kick. Each kick has a chance to break the door (start at 35%, in `tuning.ts`), rolled on the server with the seeded RNG. Every kick is loud and heard building-wide. Success destroys the door. A trap anchored on the door triggers when it breaks.
-- Wall safe: in M1 it simply takes longer to open (3 s). In M2 it needs the lockpick minigame.
+- Wall safe: in M1 it simply took longer to open (3 s). From M2 (Phase 2.1) it needs the lockpick minigame.
 - Death container: a duffel bag entity in the room where you died, holding everything you carried, lootable by either player.
 
 ### 6.5 Combat
