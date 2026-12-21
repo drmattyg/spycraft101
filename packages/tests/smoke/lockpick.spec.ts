@@ -18,7 +18,7 @@ test('picks a lock and tries to disarm: the overlay shows the rings, X stops', a
   // The smoke server runs in test mode, so it hands out items.
   await send(p, { t: 'debugGive', kind: 'key' });
   await send(p, { t: 'debugGive', kind: 'lockpick' });
-  await expect(p.locator('#hud')).toContainText('Lockpick');
+  await expect(p.locator('#toast')).toContainText('Lockpick');
 
   // Spawn faces a door: walk up to it.
   await p.keyboard.down('KeyW');

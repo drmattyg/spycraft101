@@ -14,7 +14,6 @@ import {
   TRAPS,
   WEAPONS,
   findFurniture,
-  missingFor,
   ringAngle,
   trapOfItem,
   weaponOfItem,
@@ -54,6 +53,8 @@ import { GameSocket } from './net/socket.ts';
 import { GameScene } from './render/scene.ts';
 import { buildStamp, endScreen, startScreen, waitingRoom } from './ui/lobby.ts';
 import { MapView } from './ui/map.ts';
+import { Bag, Hotbar, weaponSlots } from './ui/bag.ts';
+import { icon } from './ui/icons.ts';
 
 const canvas = document.getElementById('view') as HTMLCanvasElement;
 const ui = document.getElementById('ui') as HTMLElement;
@@ -180,7 +181,7 @@ socket.onMessage((msg) => {
       return;
     case 'matchEnd':
       document.exitPointerLock?.();
-      craftPanel.hidden = true;
+      if (bag.open) bag.toggle();
       if (debug.phase !== 'ended' || !ui.querySelector('#end'))
         sfx.play(msg.winner === debug.playerId ? 'win' : 'lose');
       endScreen(ui, msg, debug.playerId, soloMatch, () => socket.send({ t: 'rematch' }));
@@ -289,8 +290,8 @@ function startMatch(seed: number, state: MoverState, ackSeq: number): void {
   hint = Object.assign(document.createElement('div'), {
     className: 'hint',
     textContent: input.touch
-      ? 'Left thumb: move. Drag on the right: turn. Tap ? for all controls.'
-      : 'Click to look around (or use a controller). Click to fire. WASD move, Space jump, E use/open/take, F lock with a key, 1-9 weapons, M map, Tab crafting, T place trap, G scanner, R disarm. H for all controls.',
+      ? 'Left thumb: move. Drag on the right: turn. 🎒 opens your bag. Tap ? for all controls.'
+      : 'Click to look around (or use a controller). Click to fire. WASD move, Space jump, E use/open/take, 1-9 weapons, Tab or I bag and crafting, M map. H for all controls.',
   });
   document.body.append(hint);
   lastFrame = performance.now();
@@ -323,6 +324,8 @@ function onSnapshot(s: SnapshotMsg): void {
     scene?.setDoor(d.id, d);
   }
   if (s.inventory.length > inventory.length) sfx.play('pickup');
+  const had = new Set(inventory.map((i) => i.id));
+  for (const it of s.inventory) if (!had.has(it.id)) showGot(it.kind);
   inventory = s.inventory;
   floorItems = s.floorItems;
   openContainers = s.openContainers;
@@ -447,6 +450,19 @@ function say(text: string): void {
   feed.append(line);
   while (feed.children.length > 5) feed.firstChild?.remove();
   setTimeout(() => line.remove(), 6000);
+}
+
+/** A big icon and name in the middle of the screen when something lands in your bag. */
+const toast = document.createElement('div');
+toast.id = 'toast';
+document.body.append(toast);
+function showGot(kind: ItemKind): void {
+  const line = Object.assign(document.createElement('div'), {
+    textContent: `+ ${icon(kind)} ${ITEMS[kind].name}`,
+  });
+  toast.append(line);
+  while (toast.children.length > 3) toast.firstChild?.remove();
+  setTimeout(() => line.remove(), 2200);
 }
 
 function floorName(room: number): string {
@@ -613,18 +629,13 @@ musicButton.addEventListener('click', (ev) => {
 });
 document.body.append(musicButton);
 
-/** Weapons you can switch to: fists, then carried weapons in pickup order. */
-function weaponSlots(): (Item | null)[] {
-  return [null, ...inventory.filter((i) => weaponOfItem(i.kind))];
-}
-
 function heldKind(): WeaponKind {
   const item = inventory.find((i) => i.id === me.equipped);
   return (item && weaponOfItem(item.kind)) || 'fists';
 }
 
 function equipSlot(n: number): void {
-  const slots = weaponSlots();
+  const slots = weaponSlots(inventory);
   if (n < slots.length) socket.send({ t: 'action', kind: 'equip', itemId: slots[n]?.id ?? null });
 }
 
@@ -690,7 +701,7 @@ function promptFor(b: Building, mover: MoverState): string {
   if (t.kind === 'bag') return '[E] take everything from the dropped bag';
   if (t.kind === 'floorItem') {
     const it = floorItems.find((f) => f.id === t.itemId) ?? inside.find((f) => f.id === t.itemId);
-    return it ? `[E] pick up ${ITEMS[it.kind].name}` : '';
+    return it ? `[E] pick up ${icon(it.kind)} ${ITEMS[it.kind].name}` : '';
   }
   if (t.kind === 'furniture') {
     const name = FURNITURE[t.furniture.kind].name.toLowerCase();
@@ -701,7 +712,9 @@ function promptFor(b: Building, mover: MoverState): string {
     const open = openContainers.find((c) => c.furnitureId === t.furniture.id);
     if (open) {
       const first = open.items[0];
-      return first ? `[E] take ${ITEMS[first.kind].name}` : `The ${name} is empty`;
+      return first
+        ? `[E] take ${icon(first.kind)} ${ITEMS[first.kind].name}`
+        : `The ${name} is empty`;
     }
     const pick = inventory.some((i) => i.kind === 'lockpick');
     if (t.furniture.kind === 'painting' && !pick)
@@ -738,11 +751,11 @@ const CONTROLS: [string, string, string][] = [
   ['Use, open, take, kick', 'E', 'A (right)'],
   ['Lock or unlock with a key', 'F', 'Y (left)'],
   ['Next weapon', 'Q / wheel', 'X (top)'],
-  ['Pick weapon', '1-9', 'D-pad'],
+  ['Pick weapon', '1-9, or click the bar at the bottom', 'D-pad'],
   ['Place trap', 'T', 'L'],
   ['Scanner', 'G', 'R'],
   ['Disarm a trap (snippers)', 'R', 'Right stick click'],
-  ['Crafting', 'Tab, then 1/2 or click', '+, then d-pad up/right'],
+  ['Bag and crafting', 'Tab or I (1-4 crafts a recipe)', '+ (d-pad crafts a recipe)'],
   ['Cancel', 'X / Esc', 'Left stick click'],
   ['Map', 'M', '−'],
   ['This help', 'H', 'Home'],
@@ -769,7 +782,7 @@ function closeButton(close: () => void): HTMLButtonElement {
 function toggleHelp(): void {
   helpPanel.hidden = !helpPanel.hidden;
   if (helpPanel.hidden) return;
-  craftPanel.hidden = true;
+  if (bag.open) bag.toggle();
   const cell = (tag: string, text: string) =>
     Object.assign(document.createElement(tag), { textContent: text });
   const table = document.createElement('table');
@@ -831,67 +844,33 @@ function drawPick(now: number): void {
   c.fillRect(W / 2 - 3, 2, 6, 26 + pick.rings.length * 20 - 8);
 }
 
-const craftPanel = document.createElement('div');
-craftPanel.id = 'craft';
-craftPanel.hidden = true;
-document.body.append(craftPanel);
-let craftKey = '';
-
-function toggleCraft(): void {
-  craftPanel.hidden = !craftPanel.hidden;
-  craftKey = '';
-  if (!craftPanel.hidden) helpPanel.hidden = true;
-  if (!craftPanel.hidden) document.exitPointerLock?.();
-}
-
 function craft(recipe: string): void {
   socket.send({ t: 'action', kind: 'craft', recipe });
 }
 
-/** Rebuilds the crafting panel when your bag changes. */
-function drawCraft(): void {
-  const key = JSON.stringify([inventory, selectedTrap]);
-  if (craftPanel.hidden || key === craftKey) return;
-  craftKey = key;
-  const el = (tag: string, text = '', cls = '') =>
-    Object.assign(document.createElement(tag), { textContent: text, className: cls });
-  const rows: HTMLElement[] = [closeButton(toggleCraft), el('h2', 'Crafting  (Tab to close)')];
-  RECIPES.forEach((r, n) => {
-    const missing = missingFor(r, inventory);
-    const row = el('div', '', `recipe${missing.length ? '' : ' ready'}`);
-    const needs = r.needs.map((x) => `${x.count > 1 ? `${x.count}× ` : ''}${ITEMS[x.kind].name}`);
-    const trap = trapOfItem(r.makes);
-    row.append(
-      el('b', `[${n + 1}] ${r.name}`),
-      el('div', `Needs: ${needs.join(' + ')}`),
-      el('div', trap ? TRAPS[trap].blurb : '', 'blurb'),
-    );
-    if (missing.length)
-      row.append(
-        el('div', `Missing: ${missing.map((m) => ITEMS[m.kind].name).join(', ')}`, 'missing'),
-      );
-    const btn = el('button', 'Craft') as HTMLButtonElement;
-    btn.disabled = missing.length > 0;
-    btn.addEventListener('click', () => craft(r.id));
-    row.append(btn);
-    rows.push(row);
-  });
-  const ready = inventory.filter((i) => trapOfItem(i.kind));
-  rows.push(el('h3', 'Traps in your bag  (T places the selected one)'));
-  if (!ready.length) rows.push(el('div', 'None yet.'));
-  const current = trapItem();
-  for (const it of ready) {
-    const btn = el(
-      'button',
-      `${ITEMS[it.kind].name}${it.id === current?.id ? '  ✓ selected' : ''}`,
-    ) as HTMLButtonElement;
-    btn.addEventListener('click', () => {
-      selectedTrap = it.id;
-      craftKey = '';
-    });
-    rows.push(btn);
-  }
-  craftPanel.replaceChildren(...rows);
+const bagActions = {
+  equip: (itemId: number | null) => socket.send({ t: 'action', kind: 'equip', itemId }),
+  craft,
+  selectTrap: (itemId: number) => (selectedTrap = itemId),
+};
+const bag = new Bag(bagActions, closeButton(toggleCraft));
+document.body.append(bag.root);
+const hotbar = new Hotbar(bagActions, toggleCraft);
+hotbar.root.hidden = true;
+document.body.append(hotbar.root);
+
+/** Opens or closes the bag, which is also where you craft. */
+function toggleCraft(): void {
+  bag.toggle();
+  if (!bag.open) return;
+  helpPanel.hidden = true;
+  document.exitPointerLock?.();
+}
+
+function drawBag(): void {
+  const state = { inventory, equipped: me.equipped, trap: trapItem() };
+  bag.update(state);
+  hotbar.update(state);
 }
 
 /** Active status effects for the HUD, e.g. "  ON FIRE 4s". */
@@ -904,16 +883,6 @@ function effectsLine(): string {
     if (left > 0 && k === 'poisoned') parts.push('POISONED');
   }
   return parts.length ? `  ${parts.join('  ')}` : '';
-}
-
-function inventoryLine(): string {
-  if (!inventory.length) return 'Bag: empty';
-  return (
-    'Bag: ' +
-    inventory
-      .map((i) => (i.uses !== undefined ? `${ITEMS[i.kind].name} (${i.uses})` : ITEMS[i.kind].name))
-      .join(', ')
-  );
 }
 
 /** Prompts name keyboard keys; on a phone, name the on-screen buttons instead. */
@@ -960,10 +929,10 @@ function frame(now: number): void {
     if (p === 'disarm') socket.send({ t: 'action', kind: 'disarm' });
     if (p === 'cancel') {
       if (me.placing) socket.send({ t: 'action', kind: 'cancelPlacement' });
-      if (!craftPanel.hidden) toggleCraft();
+      if (bag.open) toggleCraft();
       if (!helpPanel.hidden) toggleHelp();
     }
-    if (p.startsWith('slot') && !craftPanel.hidden) {
+    if (p.startsWith('slot') && bag.open) {
       const r = RECIPES[Number(p.slice(4)) - 1];
       if (r) craft(r.id);
       continue;
@@ -972,7 +941,7 @@ function frame(now: number): void {
     if (p === 'useKey') socket.send({ t: 'action', kind: 'useKey' });
     if (p.startsWith('slot')) equipSlot(Number(p.slice(4)) - 1);
     if (p === 'nextWeapon') {
-      const slots = weaponSlots();
+      const slots = weaponSlots(inventory);
       const i = slots.findIndex((x) => (x?.id ?? null) === me.equipped);
       equipSlot((i + 1) % slots.length);
     }
@@ -1046,7 +1015,7 @@ function frame(now: number): void {
   hud.textContent =
     `${roomLabel(b, room)}  ping ${ping}ms${lag}${clock}${pad}\n` +
     `Mcguffins ${got}/${MCGUFFINS.length}${got === MCGUFFINS.length ? '  Get to the helicopter on the roof!' : ''}\n` +
-    `HP ${me.hp}${me.snared > 0 ? '  SNARED' : ''}${effectsLine()}   ${WEAPONS[held].name}${ammo}${input.touch ? '' : '   [1-9/Q switch]'}\n${inventoryLine()}`;
+    `HP ${me.hp}${me.snared > 0 ? '  SNARED' : ''}${effectsLine()}   ${icon(heldItem?.kind ?? 'fists')} ${WEAPONS[held].name}${ammo}`;
   const label = busy?.pick
     ? busy.kind === 'disarm'
       ? `Disarming: [E] at the pin. One miss sets it off!   ${busy.pick.done}/${busy.pick.rings.length}   [X] stop`
@@ -1079,7 +1048,8 @@ function frame(now: number): void {
   scene?.setBags(bags);
   scene?.setTraps(traps);
   drawPick(now);
-  drawCraft();
+  drawBag();
+  hotbar.root.hidden = debug.phase !== 'playing';
   scene?.setViewModel(heldKind());
   crosshair.hidden = debug.phase !== 'playing';
   if (input.touch) input.touch.root.hidden = debug.phase !== 'playing';
