@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ITEMS, type Aabb, type ItemKind } from '@spycraft/shared';
 import { bakedMaterial, LitMeshBuilder, type BoxOptions, type LightFn } from './lit-mesh.ts';
+import { gunModel, hasGunModel } from './guns.ts';
 import { toLinear } from './rooms.ts';
 import { texture, type TextureName } from './textures.ts';
 
@@ -92,24 +93,6 @@ const ITEM_MODELS: Partial<Record<ItemKind, ItemDraw>> = {
     m.c(GOLD, 0.02, 0.005, 0, 0.1, 0.008, 0.012);
     m.c(GOLD, 0.06, 0.005, 0.012, 0.008, 0.008, 0.02);
   },
-  pipe: (m) => {
-    m.c('metal', 0, 0.02, 0, 0.6, 0.04, 0.04);
-    m.c(0x6a6e74, 0.3, 0.02, 0, 0.05, 0.05, 0.05);
-  },
-  handgun: (m) => {
-    m.c(0x2a2c30, 0.02, 0.02, 0, 0.18, 0.03, 0.035);
-    m.c(0x3a2a20, -0.05, 0.02, 0.06, 0.04, 0.03, 0.09);
-  },
-  revolver: (m) => {
-    m.c('metal', 0.06, 0.02, 0, 0.16, 0.025, 0.025);
-    m.c(0x45484e, -0.02, 0.025, 0, 0.06, 0.045, 0.045);
-    m.c(0x5a3a22, -0.07, 0.02, 0.05, 0.04, 0.03, 0.08);
-  },
-  shotgun: (m) => {
-    m.c(0x2a2c30, 0.12, 0.025, 0, 0.5, 0.035, 0.035);
-    m.c(0x6b3a1e, -0.25, 0.03, 0.01, 0.3, 0.05, 0.06);
-    m.c(0x6b3a1e, 0.1, 0.015, 0, 0.16, 0.03, 0.05);
-  },
   ammo: (m) => {
     m.c(0x4a6b30, 0, 0.04, 0, 0.14, 0.08, 0.09);
     m.c(0xd8c070, 0, 0.081, 0, 0.1, 0.002, 0.05);
@@ -154,6 +137,14 @@ const itemTemplates = new Map<ItemKind, THREE.Group>();
 /** A fresh copy of an item's model. Unknown kinds get a box in the item's colour. */
 export function itemModel(kind: ItemKind): THREE.Group {
   let t = itemTemplates.get(kind);
+  if (!t && hasGunModel(kind)) {
+    // Guns are modelled barrel-forward (-z); items lie along +x.
+    t = new THREE.Group();
+    const gun = gunModel(kind).group;
+    gun.rotation.y = -Math.PI / 2;
+    t.add(gun);
+    itemTemplates.set(kind, t);
+  }
   if (!t) {
     const m = new ModelBuilder();
     const draw = ITEM_MODELS[kind];
