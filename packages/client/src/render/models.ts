@@ -11,13 +11,16 @@ export const propLight: LightFn = (_px, _py, _pz, nx, ny, nz) => {
 };
 
 /** A material: a texture name, or a flat colour. */
-export type Skin = TextureName | number;
+export type Skin = TextureName | number | THREE.Texture;
 
 const skinMaterials = new Map<Skin, THREE.Material>();
 export function skinMaterial(skin: Skin): THREE.Material {
   let m = skinMaterials.get(skin);
   if (!m) {
-    m = typeof skin === 'number' ? bakedMaterial(null, skin) : bakedMaterial(texture(skin));
+    m =
+      typeof skin === 'number'
+        ? bakedMaterial(null, skin)
+        : bakedMaterial(typeof skin === 'string' ? texture(skin) : skin);
     skinMaterials.set(skin, m);
   }
   return m;
