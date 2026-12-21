@@ -1,6 +1,7 @@
 import {
   COMPONENT_KINDS,
   ITEMS,
+  MCGUFFINS,
   RECIPES,
   TRAPS,
   WEAPONS,
@@ -138,6 +139,19 @@ export class Bag {
     this.key = key;
     const out: HTMLElement[] = [this.close, el('h2', '🎒 Bag')];
 
+    // Mcguffins first: the point of the game.
+    const held = inventory.filter((i) => isMcguffin(i.kind));
+    out.push(el('h3', `Mcguffins  ${held.length}/${MCGUFFINS.length}`));
+    const mc = el('div', '', 'tiles');
+    for (const kind of MCGUFFINS) {
+      const have = held.some((i) => i.kind === kind);
+      const t = tile(kind, ITEMS[kind].name.replace(/^The /, ''));
+      t.disabled = true;
+      t.classList.add(have ? 'mcguffin' : 'missing');
+      mc.append(t);
+    }
+    out.push(mc);
+
     // Guns.
     out.push(el('h3', 'Weapons  (tap to hold)'));
     const guns = el('div', '', 'tiles');
@@ -218,7 +232,11 @@ export class Bag {
 
     // Everything else.
     const rest = inventory.filter(
-      (i) => !weaponOfItem(i.kind) && !trapOfItem(i.kind) && !COMPONENT_KINDS.has(i.kind),
+      (i) =>
+        !weaponOfItem(i.kind) &&
+        !trapOfItem(i.kind) &&
+        !COMPONENT_KINDS.has(i.kind) &&
+        !isMcguffin(i.kind),
     );
     out.push(el('h3', 'Other things'));
     if (!rest.length) out.push(el('p', 'Nothing else.', 'none'));

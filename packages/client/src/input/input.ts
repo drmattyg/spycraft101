@@ -22,6 +22,7 @@ export type Press =
   | 'scanner'
   | 'disarm'
   | 'craft'
+  | 'keys'
   | 'cancel'
   | 'help'
   | 'slot1'
@@ -95,6 +96,7 @@ export class InputController {
         if (e.code === 'Tab' || e.code === 'KeyI') this.presses.push('craft');
         if (e.code === 'KeyX' || e.code === 'Escape') this.presses.push('cancel');
         if (e.code === 'KeyH') this.presses.push('help');
+        if (e.code === 'KeyK') this.presses.push('keys');
         const digit = /^Digit([1-9])$/.exec(e.code);
         if (digit) this.presses.push(`slot${digit[1]}` as Press);
       }
@@ -131,6 +133,13 @@ export class InputController {
       this.actions.yaw = wrapAngle(this.actions.yaw - e.movementX * MOUSE_SENSITIVITY);
       this.addPitch(-e.movementY * MOUSE_SENSITIVITY);
     });
+  }
+
+  /** Captures the mouse again (after a panel closes), so looking needs no extra click. */
+  relock(): void {
+    if (this.touch || document.pointerLockElement === this.canvas) return;
+    const r = this.canvas.requestPointerLock?.() as unknown;
+    if (r instanceof Promise) r.catch(() => {});
   }
 
   get pointerLocked(): boolean {
