@@ -824,7 +824,7 @@ function frame(now: number): void {
   if (me.dead) deathPanel.textContent = `You are dead. Respawning in ${Math.ceil(me.respawnIn)}…`;
   scene?.setVisibleRooms(visibleRooms(b, room));
   scene?.setFloorItems(floorItems);
-  scene?.setOthers(others, 1);
+  scene?.setOthers(others);
   scene?.render(eye, input.actions.yaw, input.actions.pitch);
   requestAnimationFrame(frame);
 }

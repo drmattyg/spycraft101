@@ -7,7 +7,7 @@ import * as THREE from 'three';
  * files or licences to track.
  */
 
-type Draw = (g: Painter) => void;
+export type Draw = (g: Painter) => void;
 
 /** Deterministic noise so textures look the same on every load. */
 function mulberry32(seed: number): () => number {
@@ -413,6 +413,18 @@ export function texture(name: TextureName): THREE.CanvasTexture {
     for (const c of name) seed = (seed * 31 + c.charCodeAt(0)) | 0;
     t = canvasTexture(def.w, def.h, seed, def.draw);
     cache.set(name, t);
+  }
+  return t;
+}
+
+const customCache = new Map<string, THREE.CanvasTexture>();
+
+/** A texture drawn by the caller, cached by key (faces, per-avatar details). */
+export function customTexture(key: string, w: number, h: number, draw: Draw): THREE.CanvasTexture {
+  let t = customCache.get(key);
+  if (!t) {
+    t = canvasTexture(w, h, key.length * 7919, draw);
+    customCache.set(key, t);
   }
   return t;
 }
