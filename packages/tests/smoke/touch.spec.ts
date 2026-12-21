@@ -64,18 +64,17 @@ test('plays solo on an iPhone with the on-screen controls', async ({ browser }) 
   await touch(p, 'touchend', 2, 560, 200);
   await expect.poll(async () => (await state(p)).self!.yaw).not.toBeCloseTo(start.yaw, 2);
 
-  // Buttons: CRAFT opens crafting, ? shows the controls.
-  const box = (await p.locator('#touch .row button', { hasText: 'CRAFT' }).boundingBox())!;
-  await touch(p, 'touchstart', 3, box.x + box.width / 2, box.y + box.height / 2);
-  await expect(p.locator('#craft')).toBeVisible();
-  await p.screenshot({ path: `${SHOTS}/touch-2-craft.png` });
-  // The panel's own ✕ closes it (it sits above the touch layer).
-  const close = (await p.locator('#craft .close').boundingBox())!;
+  // The 🎒 on the hotbar opens the bag; ? shows the controls.
+  await p.tap('#hotbar .bagbutton');
+  await expect(p.locator('#bag')).toBeVisible();
+  await p.screenshot({ path: `${SHOTS}/touch-2-bag.png` });
+  // The bag's own ✕ closes it (it sits above the touch layer).
+  const close = (await p.locator('#bag .close').boundingBox())!;
   const at = { x: close.x + close.width / 2, y: close.y + close.height / 2 };
   expect(await p.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.className, at)).toBe(
     'close',
   );
-  await p.tap('#craft .close');
-  await expect(p.locator('#craft')).toBeHidden();
+  await p.tap('#bag .close');
+  await expect(p.locator('#bag')).toBeHidden();
   await ctx.close();
 });

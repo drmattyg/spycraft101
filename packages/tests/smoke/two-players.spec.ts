@@ -80,7 +80,7 @@ test('two players join, move, open a door, and use the map', async ({ browser })
   await expect.poll(async () => (await state(b)).self!.pitch).toBeGreaterThan(0.3);
   await setPad((p) => (p.axes[3] = 0));
   await setPad((p) => (p.buttons[9]!.pressed = true));
-  await expect(b.locator('#craft')).toBeVisible();
+  await expect(b.locator('#bag')).toBeVisible();
   await setPad((p) => (p.buttons[9]!.pressed = false));
   await setPad((p) => (p.buttons[16]!.pressed = true));
   await expect(b.locator('#help')).toBeVisible();
@@ -155,12 +155,12 @@ test('two players join, move, open a door, and use the map', async ({ browser })
   await a.screenshot({ path: `${SHOTS}/6-map.png` });
   await a.keyboard.press('KeyM');
 
-  // Crafting panel lists the recipes and what is missing.
+  // The bag lists the recipes and what is missing.
   await a.keyboard.press('Tab');
-  await expect(a.locator('#craft')).toBeVisible();
-  await expect(a.locator('#craft')).toContainText('Door gun');
-  await expect(a.locator('#craft')).toContainText('Missing: String, Revolver');
+  await expect(a.locator('#bag')).toBeVisible();
+  await expect(a.locator('#bag')).toContainText('Door gun');
+  await expect(a.locator('#bag')).toContainText('Missing: String, Revolver');
   await a.screenshot({ path: `${SHOTS}/7-crafting.png` });
   await a.keyboard.press('Tab');
-  await expect(a.locator('#craft')).toBeHidden();
+  await expect(a.locator('#bag')).toBeHidden();
 });

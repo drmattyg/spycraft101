@@ -41,13 +41,12 @@ export class TouchControls {
     );
     const row = Object.assign(document.createElement('div'), { className: 'row' });
     row.append(
-      this.tap('KEY', 'useKey'),
-      this.tap('WPN', 'nextWeapon'),
-      this.tap('TRAP', 'placeTrap'),
-      this.tap('SCAN', 'scanner'),
-      this.tap('SNIP', 'disarm'),
-      this.tap('CRAFT', 'craft'),
-      this.tap('MAP', 'map'),
+      // Weapons and the bag are on the hotbar at the bottom of the screen.
+      this.tap('🔑 KEY', 'useKey'),
+      this.tap('🪤 TRAP', 'placeTrap'),
+      this.tap('📡 SCAN', 'scanner'),
+      this.tap('✂️ SNIP', 'disarm'),
+      this.tap('🗺️ MAP', 'map'),
       this.tap('✕', 'cancel'),
       this.tap('?', 'help'),
     );

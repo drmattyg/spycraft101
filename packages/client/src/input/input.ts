@@ -92,7 +92,7 @@ export class InputController {
         if (e.code === 'KeyT') this.presses.push('placeTrap');
         if (e.code === 'KeyG') this.presses.push('scanner');
         if (e.code === 'KeyR') this.presses.push('disarm');
-        if (e.code === 'Tab') this.presses.push('craft');
+        if (e.code === 'Tab' || e.code === 'KeyI') this.presses.push('craft');
         if (e.code === 'KeyX' || e.code === 'Escape') this.presses.push('cancel');
         if (e.code === 'KeyH') this.presses.push('help');
         const digit = /^Digit([1-9])$/.exec(e.code);

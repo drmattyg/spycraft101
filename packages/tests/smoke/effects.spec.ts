@@ -35,7 +35,7 @@ test('new guns: equip the RPG and fire a rocket', async ({ browser }) => {
   await p.click('#ready');
   await expect.poll(() => phase(p)).toBe('playing');
   for (const kind of ['smg', 'taser', 'rpg']) await send(p, { t: 'debugGive', kind });
-  await expect(p.locator('#hud')).toContainText('RPG');
+  await expect(p.locator('#hotbar')).toContainText('RPG');
   await p.keyboard.press('Digit4');
   await expect(p.locator('#hud')).toContainText('RPG (2)');
   await p.keyboard.down('KeyJ');
@@ -56,7 +56,7 @@ test('silly guns: the chicken gun hatches a chicken', async ({ browser }) => {
   await expect.poll(() => phase(p)).toBe('playing');
   for (const kind of ['webShooter', 'fartGun', 'chickenGun'])
     await send(p, { t: 'debugGive', kind });
-  await expect(p.locator('#hud')).toContainText('Chicken gun');
+  await expect(p.locator('#hotbar')).toContainText('Chicken gun');
   await p.keyboard.press('Digit4');
   await expect(p.locator('#hud')).toContainText('Chicken gun (6)');
   // Fire until a round is used (a slow CI frame can drop a short press).
