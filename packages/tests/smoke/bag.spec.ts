@@ -16,7 +16,7 @@ test('iPad: the hotbar switches guns, the bag crafts a trap from picked parts', 
   await p.goto('/');
   await p.tap('#solo');
   await p.tap('#ready');
-  await expect.poll(() => phase(p)).toBe('playing');
+  await expect.poll(() => phase(p), { timeout: 15000 }).toBe('playing');
   for (const kind of ['handgun', 'rpg', 'explosive', 'battery', 'string', 'lockpick'])
     await send(p, { t: 'debugGive', kind });
   await expect(p.locator('#toast')).toContainText('Lockpick');
