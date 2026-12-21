@@ -5,7 +5,8 @@ import type { Vec3 } from '../util/math.ts';
 import { aabb, BoxCollisionWorld, pointInAabb, type Aabb } from './collision.ts';
 
 const B = TUNING.building;
-const N = B.gridSize;
+const NX = B.gridX;
+const NZ = B.gridZ;
 const S = B.roomSize;
 const T = B.wallThickness;
 const SLAB = B.slabThickness;
@@ -13,12 +14,13 @@ const SLAB = B.slabThickness;
 export const ROOM_PITCH = S + T;
 /** Distance between floor levels. */
 export const FLOOR_PITCH = B.roomHeight + SLAB;
-/** Outer width and depth of the building. */
-export const BUILDING_WIDTH = N * S + (N + 1) * T;
+/** Outer size of the building along x (width) and z (depth). */
+export const BUILDING_WIDTH = NX * S + (NX + 1) * T;
+export const BUILDING_DEPTH = NZ * S + (NZ + 1) * T;
 /** Height of the roof surface. */
 export const ROOF_Y = B.floors * FLOOR_PITCH;
 /** Index used for the roof wherever a room index is expected. */
-export const ROOF_INDEX = N * N * B.floors;
+export const ROOF_INDEX = NX * NZ * B.floors;
 
 export interface RoomInfo {
   index: number;
@@ -83,7 +85,7 @@ export interface Building {
 }
 
 export function roomIndex(ix: number, iz: number, floor: number): number {
-  return floor * N * N + iz * N + ix;
+  return floor * NX * NZ + iz * NX + ix;
 }
 
 export function roomOrigin(ix: number, iz: number, floor: number): Vec3 {
@@ -92,11 +94,11 @@ export function roomOrigin(ix: number, iz: number, floor: number): Vec3 {
 
 /** Room index containing a position (feet), ROOF_INDEX on the roof, or -1 outside. */
 export function roomAt(p: Vec3): number {
-  if (p.x < 0 || p.z < 0 || p.x > BUILDING_WIDTH || p.z > BUILDING_WIDTH) return -1;
+  if (p.x < 0 || p.z < 0 || p.x > BUILDING_WIDTH || p.z > BUILDING_DEPTH) return -1;
   if (p.y >= ROOF_Y - 0.01) return ROOF_INDEX;
   const floor = Math.max(0, Math.floor((p.y + SLAB) / FLOOR_PITCH));
-  const ix = Math.min(N - 1, Math.floor((p.x - T / 2) / ROOM_PITCH));
-  const iz = Math.min(N - 1, Math.floor((p.z - T / 2) / ROOM_PITCH));
+  const ix = Math.min(NX - 1, Math.floor((p.x - T / 2) / ROOM_PITCH));
+  const iz = Math.min(NZ - 1, Math.floor((p.z - T / 2) / ROOM_PITCH));
   return roomIndex(Math.max(0, ix), Math.max(0, iz), Math.min(B.floors - 1, floor));
 }
 
@@ -147,8 +149,8 @@ export function generateBuilding(seed: number): Building {
   const rng = new Rng(seed);
   const rooms: RoomInfo[] = [];
   for (let f = 0; f < B.floors; f++) {
-    for (let iz = 0; iz < N; iz++) {
-      for (let ix = 0; ix < N; ix++) {
+    for (let iz = 0; iz < NZ; iz++) {
+      for (let ix = 0; ix < NX; ix++) {
         const o = roomOrigin(ix, iz, f);
         rooms.push({
           index: roomIndex(ix, iz, f),
@@ -167,10 +169,10 @@ export function generateBuilding(seed: number): Building {
   const key = (a: number, b: number) => `${Math.min(a, b)}-${Math.max(a, b)}`;
   for (let f = 0; f < B.floors; f++) {
     const edges: [number, number][] = [];
-    for (let iz = 0; iz < N; iz++) {
-      for (let ix = 0; ix < N; ix++) {
-        if (ix + 1 < N) edges.push([roomIndex(ix, iz, f), roomIndex(ix + 1, iz, f)]);
-        if (iz + 1 < N) edges.push([roomIndex(ix, iz, f), roomIndex(ix, iz + 1, f)]);
+    for (let iz = 0; iz < NZ; iz++) {
+      for (let ix = 0; ix < NX; ix++) {
+        if (ix + 1 < NX) edges.push([roomIndex(ix, iz, f), roomIndex(ix + 1, iz, f)]);
+        if (iz + 1 < NZ) edges.push([roomIndex(ix, iz, f), roomIndex(ix, iz + 1, f)]);
       }
     }
     // Randomised Kruskal.
@@ -244,9 +246,9 @@ export function generateBuilding(seed: number): Building {
     const y1 = o.y + H + SLAB / 2;
     // Thickness this room owns on each side: all of it on the outside, half on shared walls.
     const tW = ix === 0 ? T : half;
-    const tE = ix === N - 1 ? T : half;
+    const tE = ix === NX - 1 ? T : half;
     const tN = iz === 0 ? T : half;
-    const tS = iz === N - 1 ? T : half;
+    const tS = iz === NZ - 1 ? T : half;
 
     const sides = [
       {
@@ -259,7 +261,7 @@ export function generateBuilding(seed: number): Building {
         along: 'x' as const,
         z0: o.z + S,
         z1: o.z + S + tS,
-        nb: iz < N - 1 ? roomIndex(ix, iz + 1, r.floor) : -1,
+        nb: iz < NZ - 1 ? roomIndex(ix, iz + 1, r.floor) : -1,
       },
       {
         along: 'z' as const,
@@ -271,7 +273,7 @@ export function generateBuilding(seed: number): Building {
         along: 'z' as const,
         x0: o.x + S,
         x1: o.x + S + tE,
-        nb: ix < N - 1 ? roomIndex(ix + 1, iz, r.floor) : -1,
+        nb: ix < NX - 1 ? roomIndex(ix + 1, iz, r.floor) : -1,
       },
     ];
     for (const side of sides) {
@@ -324,7 +326,7 @@ export function generateBuilding(seed: number): Building {
   const roofLadder = ladders.find((l) => l.to === ROOF_INDEX)!;
   const rh = roofLadder.hatch;
   for (const [x0, z0, x1, z1] of rectMinusHoles(
-    [0, 0, BUILDING_WIDTH, BUILDING_WIDTH],
+    [0, 0, BUILDING_WIDTH, BUILDING_DEPTH],
     [[rh.min.x, rh.min.z, rh.max.x, rh.max.z]],
   )) {
     solids.push({
@@ -334,12 +336,13 @@ export function generateBuilding(seed: number): Building {
     });
   }
   const W = BUILDING_WIDTH;
+  const D = BUILDING_DEPTH;
   const py = ROOF_Y + B.parapetHeight;
   for (const box of [
     aabb(0, ROOF_Y, 0, W, py, T),
-    aabb(0, ROOF_Y, W - T, W, py, W),
-    aabb(0, ROOF_Y, T, T, py, W - T),
-    aabb(W - T, ROOF_Y, T, W, py, W - T),
+    aabb(0, ROOF_Y, D - T, W, py, D),
+    aabb(0, ROOF_Y, T, T, py, D - T),
+    aabb(W - T, ROOF_Y, T, W, py, D - T),
   ]) {
     solids.push({ box, room: ROOF_INDEX, kind: 'parapet' });
   }
@@ -441,7 +444,7 @@ export function generateBuilding(seed: number): Building {
   }
 
   // Opposite corners of the ground floor, in the room centres.
-  const spawnRooms = [rooms[roomIndex(0, 0, 0)]!, rooms[roomIndex(N - 1, N - 1, 0)]!];
+  const spawnRooms = [rooms[roomIndex(0, 0, 0)]!, rooms[roomIndex(NX - 1, NZ - 1, 0)]!];
   const spawns = spawnRooms.map((r) => ({
     x: (r.bounds.min.x + r.bounds.max.x) / 2,
     y: r.bounds.min.y,
@@ -451,7 +454,7 @@ export function generateBuilding(seed: number): Building {
   // Helipad: the roof quadrant farthest from the roof hatch.
   const hc = { x: (rh.min.x + rh.max.x) / 2, z: (rh.min.z + rh.max.z) / 2 };
   const quads = [0.25, 0.75].flatMap((fx) =>
-    [0.25, 0.75].map((fz) => ({ x: fx * BUILDING_WIDTH, z: fz * BUILDING_WIDTH })),
+    [0.25, 0.75].map((fz) => ({ x: fx * BUILDING_WIDTH, z: fz * BUILDING_DEPTH })),
   );
   const far = quads.reduce((a, q) =>
     Math.hypot(q.x - hc.x, q.z - hc.z) > Math.hypot(a.x - hc.x, a.z - hc.z) ? q : a,

@@ -3,7 +3,7 @@ import { TUNING } from '../content/tuning.ts';
 import { WEAPONS, damageAt } from '../content/weapons.ts';
 import { roomAt, roomIndex } from '../world/building.ts';
 import type { Vec3 } from '../util/math.ts';
-import { positionAt, rayHitsCylinder } from './combat.ts';
+import { positionAt, rayHitsCylinder, rayHitsCylinder3 } from './combat.ts';
 import { MatchSim } from './match-sim.ts';
 import { BUTTON, sanitizeInput } from './movement.ts';
 
@@ -46,7 +46,7 @@ function duel(): MatchSim {
   s.addPlayer('b', 'ginger');
   s.floorItems = [];
   // Both in the middle room of the ground floor, 3 m apart, A facing B.
-  const r = s.building.rooms[roomIndex(1, 1, 0)]!.bounds;
+  const r = s.building.rooms[roomIndex(1, 0, 0)]!.bounds;
   const c = { x: (r.min.x + r.max.x) / 2, y: r.min.y, z: (r.min.z + r.max.z) / 2 };
   put(s, 'a', { ...c, x: c.x - 1.5 }, { ...c, x: c.x + 1.5 });
   put(s, 'b', { ...c, x: c.x + 1.5 }, { ...c, x: c.x - 1.5 });
@@ -106,7 +106,7 @@ describe('combat', () => {
     const gun = s.giveItem('a', { kind: 'revolver', uses: 6 })!;
     s.equip('a', gun.id);
     // B in the next room over, behind a closed door or wall.
-    const r = s.building.rooms[roomIndex(2, 1, 0)]!.bounds;
+    const r = s.building.rooms[roomIndex(2, 0, 0)]!.bounds;
     const a = s.players.get('a')!.state.pos;
     put(s, 'b', { x: r.min.x + 2, y: r.min.y, z: a.z + 2.5 }, { x: a.x, y: 0, z: a.z });
     put(s, 'a', a, s.players.get('b')!.state.pos);
@@ -195,15 +195,44 @@ describe('combat', () => {
     const s = duel();
     const gun = s.giveItem('a', { kind: 'handgun', uses: 12 })!;
     s.equip('a', gun.id);
-    const far = s.building.rooms[roomIndex(2, 2, 2)]!.bounds;
+    const far = s.building.rooms[roomIndex(2, 0, 2)]!.bounds;
     put(s, 'b', { x: far.min.x + 2, y: far.min.y, z: far.min.z + 2 }, { x: 0, y: 0, z: 0 });
     fire(s, 'a');
     expect(s.snapshotFor('b')!.events.filter((e) => e.t === 'sound')).toEqual([]);
-    const near = s.building.rooms[roomIndex(2, 1, 0)]!.bounds;
+    const near = s.building.rooms[roomIndex(2, 0, 0)]!.bounds;
     put(s, 'b', { x: near.min.x + 2, y: near.min.y, z: near.min.z + 2 }, { x: 0, y: 0, z: 0 });
     holdFire(s, 'a', 1);
     expect(s.snapshotFor('b')!.events.some((e) => e.t === 'sound' && e.sound === 'gunshot')).toBe(
       true,
     );
+  });
+});
+
+describe('vertical aim', () => {
+  it('a 3D ray hits a cylinder only where it passes through its height', () => {
+    const feet = { x: 5, y: 0, z: 0 };
+    const o = { x: 0, y: 1.5, z: 0 };
+    const level = rayHitsCylinder3(o, { x: 1, y: 0, z: 0 }, feet, 0.5, 1.7);
+    expect(level).toBeCloseTo(4.5);
+    const up = Math.sin(0.5);
+    expect(rayHitsCylinder3(o, { x: Math.cos(0.5), y: up, z: 0 }, feet, 0.5, 1.7)).toBeNull();
+    const down = { x: Math.cos(0.25), y: -Math.sin(0.25), z: 0 };
+    expect(rayHitsCylinder3(o, down, feet, 0.5, 1.7)).not.toBeNull();
+    // Straight down onto someone standing below.
+    expect(
+      rayHitsCylinder3({ x: 5, y: 3, z: 0 }, { x: 0, y: -1, z: 0 }, feet, 0.5, 1.7),
+    ).toBeCloseTo(1.3);
+  });
+
+  it('aiming high over a target misses it', () => {
+    const s = duel();
+    const gun = s.giveItem('a', { kind: 'revolver', uses: 6 })!;
+    s.equip('a', gun.id);
+    const p = s.players.get('a')!;
+    s.applyInput(
+      'a',
+      sanitizeInput({ seq: ++seq, yaw: p.state.yaw, pitch: 1.0, buttons: BUTTON.fire }),
+    );
+    expect(s.players.get('b')!.hp).toBe(TUNING.combat.maxHp);
   });
 });

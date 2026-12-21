@@ -32,8 +32,9 @@ export const TUNING = {
     maxPlayers: 2,
   },
   building: {
-    /** Rooms per side on each floor. */
-    gridSize: 3,
+    /** Rooms along x and z on each floor (Matt, 2026-12-21: 3 rooms in a row, 3 floors). */
+    gridX: 3,
+    gridZ: 1,
     floors: 3,
     /** Room interior width and depth in metres. */
     roomSize: 8,
@@ -46,8 +47,8 @@ export const TUNING = {
     /** Chance of each extra door beyond the spanning tree. */
     extraDoorChance: 0.3,
     /** Ladders between each pair of floors. */
-    verticalLinksMin: 3,
-    verticalLinksMax: 4,
+    verticalLinksMin: 1,
+    verticalLinksMax: 2,
     hatchSize: 1.2,
     /** Gap between a hatch and the walls of its corner. Keep 0 so a climber pressed into the corner fits. */
     hatchInset: 0,
@@ -62,7 +63,7 @@ export const TUNING = {
     /** Bag slots. */
     bagSize: 12,
     /** Chance a spawned item goes in a container rather than on the floor. */
-    containerChance: 0.6,
+    containerChance: 0.25,
     /** Seconds to search a container. */
     searchTime: 1,
     /** Seconds to open a wall safe (behind a painting). Needs the lockpick from M2. */
@@ -112,5 +113,9 @@ export const TUNING = {
     reach: 2.0,
     /** Cosine of the widest angle off your facing that still counts as aiming at something. */
     aimCone: 0.6,
+    /** Furthest you can look up or down, radians. */
+    maxPitch: 1.3,
+    /** Looking at least this far down picks what your view hits on the floor. */
+    lookDownPitch: 0.15,
   },
 } as const;

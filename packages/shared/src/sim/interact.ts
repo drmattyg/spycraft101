@@ -27,11 +27,20 @@ export function findFurniture(
   kinds: readonly string[] | 'any',
 ): FurnitureInfo | null {
   const room = roomAt(s.pos);
+  const spot = lookSpot(s);
   let best: FurnitureInfo | null = null;
   let bestScore = -Infinity;
   for (const f of b.furniture) {
     if (f.room !== room || (kinds !== 'any' && !kinds.includes(f.kind))) continue;
     const a = aimAt(s, f.box);
+    if (spot && spotIn(spot, f.box)) {
+      const score = 20 - spot.dist;
+      if (score > bestScore) {
+        best = f;
+        bestScore = score;
+      }
+      continue;
+    }
     const onIt = a.dist === 0;
     if (!onIt && (a.dist > TUNING.player.reach || !a.aimed)) continue;
     const score = onIt ? 10 : a.facing * 2 - a.dist;
@@ -41,6 +50,29 @@ export function findFurniture(
     }
   }
   return best;
+}
+
+/**
+ * Where your view meets the floor when you look down, within reach, or null.
+ * Lets you pick a rug or an item at your feet by looking at it.
+ */
+function lookSpot(s: MoverState): { x: number; z: number; dist: number } | null {
+  const P = TUNING.player;
+  if (s.pitch > -P.lookDownPitch) return null;
+  const dist = P.eyeHeight / Math.tan(-s.pitch);
+  if (dist > P.reach + 0.5) return null;
+  const f = forwardOf(s.yaw);
+  return { x: s.pos.x + f.x * dist, z: s.pos.z + f.z * dist, dist };
+}
+
+function spotIn(spot: { x: number; z: number }, box: Aabb): boolean {
+  const m = 0.15;
+  return (
+    spot.x >= box.min.x - m &&
+    spot.x <= box.max.x + m &&
+    spot.z >= box.min.z - m &&
+    spot.z <= box.max.z + m
+  );
 }
 
 /** Horizontal distance from p to the box, and whether the box centre is within the aim cone. */
@@ -76,8 +108,18 @@ export function findTarget(
   const reach = TUNING.player.reach;
   let best: Target | null = null;
   let bestScore = -Infinity;
+  const spot = lookSpot(s);
   const consider = (t: Target, box: Aabb) => {
     if (box.max.y < s.pos.y - 0.5 || box.min.y > s.pos.y + TUNING.player.height + 0.3) return;
+    // Looking down at something low on the floor beats anything else.
+    if (spot && t.kind !== 'door' && box.min.y < s.pos.y + 0.5 && spotIn(spot, box)) {
+      const score = 10 - spot.dist;
+      if (score > bestScore) {
+        best = t;
+        bestScore = score;
+      }
+      return;
+    }
     const a = aimAt(s, box);
     if (a.dist > reach || !a.aimed) return;
     // Prefer what you look at most directly, then what is closest.

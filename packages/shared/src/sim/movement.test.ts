@@ -164,6 +164,13 @@ describe('movement in a generated building', () => {
 describe('sanitizeInput', () => {
   it('clamps and fixes bad numbers', () => {
     const c = sanitizeInput({ seq: 3.7, moveX: 50, moveZ: Number.NaN, yaw: Infinity, pitch: 2 });
-    expect(c).toEqual({ seq: 3, moveX: 1, moveZ: 0, yaw: 0, pitch: 0, buttons: 0 });
+    expect(c).toEqual({
+      seq: 3,
+      moveX: 1,
+      moveZ: 0,
+      yaw: 0,
+      pitch: TUNING.player.maxPitch,
+      buttons: 0,
+    });
   });
 });

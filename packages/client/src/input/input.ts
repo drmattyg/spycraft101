@@ -1,4 +1,4 @@
-import { BUTTON, wrapAngle } from '@spycraft/shared';
+import { BUTTON, TUNING, clamp, wrapAngle } from '@spycraft/shared';
 import { TouchControls } from './touch.ts';
 
 /** Device-independent player intent. Keyboard/mouse feed it now; gamepad and touch later. */
@@ -6,6 +6,8 @@ export interface Actions {
   moveX: number;
   moveZ: number;
   yaw: number;
+  /** Look up (+) or down (-), radians. */
+  pitch: number;
   /** Held buttons, see BUTTON. */
   buttons: number;
 }
@@ -61,7 +63,7 @@ function deadzone(v: number): number {
 }
 
 export class InputController {
-  readonly actions: Actions = { moveX: 0, moveZ: 0, yaw: 0, buttons: 0 };
+  readonly actions: Actions = { moveX: 0, moveZ: 0, yaw: 0, pitch: 0, buttons: 0 };
   private keys = new Set<string>();
   private mouseFire = false;
   private presses: Press[] = [];
@@ -120,6 +122,7 @@ export class InputController {
     document.addEventListener('mousemove', (e) => {
       if (document.pointerLockElement !== canvas) return;
       this.actions.yaw = wrapAngle(this.actions.yaw - e.movementX * MOUSE_SENSITIVITY);
+      this.addPitch(-e.movementY * MOUSE_SENSITIVITY);
     });
   }
 
@@ -140,6 +143,7 @@ export class InputController {
       }
       buttons |= touch.buttons;
       this.actions.yaw = wrapAngle(this.actions.yaw + touch.takeTurn());
+      this.addPitch(touch.takeTilt());
     }
     const pad = this.readPad();
     if (pad) {
@@ -151,6 +155,7 @@ export class InputController {
         moveZ = -ly;
       }
       turn -= rx * STICK_TURN_SPEED;
+      this.addPitch(-deadzone(pad.axes[3] ?? 0) * STICK_TURN_SPEED * 0.7 * dtSeconds);
       const down = (i: number) => {
         const b = pad.buttons[i];
         return !!b && (b.pressed || b.value > 0.5);
@@ -171,6 +176,11 @@ export class InputController {
     const p = this.presses;
     this.presses = [];
     return p;
+  }
+
+  private addPitch(d: number): void {
+    const max = TUNING.player.maxPitch;
+    this.actions.pitch = clamp(this.actions.pitch + d, -max, max);
   }
 
   /** The first connected controller, if any. */

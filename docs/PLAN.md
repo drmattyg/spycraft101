@@ -10,7 +10,7 @@ Confirmed by Matt on 2026-12-20:
 
 | #   | Decision                                                                                                                                                                         |
 | --- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 1   | **Map view** is three 3x3 floor grids side by side, showing only rooms you have visited.                                                                                         |
+| 1   | **Map view** shows the floors stacked like the building (top floor at the top), only rooms you have visited.                                                                     |
 | 2   | **Locked doors can be kicked open.** Each kick has a chance to succeed, so it may take a few. Kicks are loud. A kicked-open door is destroyed for the rest of the match.         |
 | 3   | **One shared set of 4 mcguffins.** You must hold all 4 to escape. A killed player's items, mcguffins included, stay in the room where they died, inside a container.             |
 | 4   | **Hosting on Render's free tier** (see HOSTING.md). Render is an independent hosting company, not a Claude product. Matt creates one account after M0.                           |
@@ -26,14 +26,14 @@ Matt's character and mcguffin lists are in [CONTENT.md](CONTENT.md), with the 4 
 
 ## 2. Game summary
 
-1v1 networked, first person, low-poly retro shooter with a heavy emphasis on booby traps. Two spies search a 3x3x3 building for 4 mcguffins. Whoever holds all 4 and reaches the helicopter on the roof wins.
+1v1 networked, first person, low-poly retro shooter with a heavy emphasis on booby traps. Two spies search a 9-room building (3 floors of 3 rooms in a row; it was 3x3x3 until Matt's first playtest on 2026-12-21) for 4 mcguffins. Whoever holds all 4 and reaches the helicopter on the roof wins.
 
 Agreed in the interview:
 
 - Browser first (desktop and phone browser), iPhone app wrapper only if the game turns out fun.
 - Three.js + TypeScript client, authoritative Node WebSocket server.
 - Real 1v1 networking from the first milestone. Solo practice is a match with one player.
-- First person, horizontal aim only for now. Keyboard + mouse on desktop.
+- First person with full look and aim (yaw and pitch; pitch added after the first playtest so you can look down at rugs). Keyboard + mouse on desktop.
 - 100 HP. On death, respawn in a random room after about 10 s. Everything you carried stays in the room where you died, inside a container.
 - Match timer is optional, chosen when creating the match. On expiry, most mcguffins wins.
 - No free trap indicator. A findable scanner with limited charges reveals traps in the current room, and there is a faint audio cue when the opponent arms a trap nearby.
@@ -143,8 +143,8 @@ Tooling: Vite for the client, `tsx` or a plain `tsc` build for the server, Vites
 
 ### 6.1 World
 
-- Grid of 27 rooms addressed `(x, y, floor)`. Room interior about 8 x 8 m, 4 m high (tunable).
-- Generator takes a seed and produces a room graph: build a random spanning tree over all 27 rooms so everything is connected, then add extra doors at random. Vertical links (ladders through a floor hatch) exist in only 3 or 4 rooms per floor boundary, to make it maze-like. One top-floor room has the roof ladder. The roof holds the helicopter.
+- Grid of 9 rooms (`gridX` 3 by `gridZ` 1 by 3 floors, tunable) addressed `(x, z, floor)`. Room interior about 8 x 8 m, 4 m high (tunable).
+- Generator takes a seed and produces a room graph: build a random spanning tree over each floor's rooms so everything is connected, then add extra doors at random. Vertical links (ladders through a floor hatch) exist in only 1 or 2 rooms per floor boundary (tunable), to make it maze-like. One top-floor room has the roof ladder. The roof holds the helicopter.
 - Doors sit in the wall between horizontally adjacent rooms. State: open, closed or destroyed, locked or unlocked, optional trap anchor. A destroyed door is a permanent open doorway: it cannot be closed, locked or trapped.
 - Furniture per room is a random subset of: chest of drawers, TV, rug, wall painting (hides a wall safe), outlet. Each is a hiding spot and a trap anchor. Fire extinguisher flag is generated from M1 but unused until M2.
 - Item spawning: the 4 mcguffins for the match (CONTENT.md) go in 4 different rooms, never on the spawn floor of either player. Guns, ammo, keys, trap components and the scanner are scattered in hiding spots and on floors, weighted by a table in `tuning.ts`.
@@ -231,7 +231,7 @@ Rules: traps fire once and are consumed. Owners are not immune to their own trap
 - Only the current room and rooms visible through open doors are drawn.
 - Target 60 fps on a laptop with integrated graphics now, and on a recent iPhone in Safari later. Do not add anything that rules the phone out.
 - UI is plain HTML over the canvas: HUD (HP, ammo, mcguffin count, timer), inventory, crafting, map, lobby, end screen.
-- Map: three 3x3 grids labelled by floor, visited rooms filled in, known doors and ladders drawn, your position marked. The opponent is never shown.
+- Map: one grid per floor, stacked and labelled by floor, visited rooms filled in, known doors and ladders drawn, your position marked. The opponent is never shown.
 - Input: WASD, mouse look (pointer lock), space to jump, click to fire, E to interact, Tab for inventory and crafting, M for map, number keys for weapons. Gamepad (browser Gamepad API, standard mapping): left stick to move, right stick to turn, triggers and face buttons for fire, interact, jump, craft and map. All input devices feed one action layer, so touch controls (left thumb stick, drag to turn, on-screen buttons) can be added in the iPhone milestone without touching game code.
 - Audio: Web Audio with simple distance falloff and synthesized placeholder sounds in M1.
 - TVs: an animated static texture in M1. Later, low-resolution muted video textures that play only in the room you are in. If the game is ever released, clips must be original parodies or public domain, not real commercials.
