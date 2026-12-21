@@ -328,6 +328,10 @@ function onSnapshot(s: SnapshotMsg): void {
   openContainers = s.openContainers;
   mcguffins = s.mcguffins;
   if (map) map.mcguffins = mcguffins;
+  const now = performance.now();
+  scene?.movers.setProjectiles(s.projectiles, now);
+  scene?.movers.setHazards(s.hazards);
+  scene?.movers.setChickens(s.chickens, now);
   for (const c of openContainers) {
     const key = c.items.map((i) => i.kind).join();
     if (shownContents.get(c.furnitureId) === key) continue;
@@ -481,6 +485,8 @@ const SOUND_TEXT = {
   beep: () => 'Beep… beep… beep…',
   explosion: (w: string) => `BOOM! An explosion on ${w}.`,
   extinguisher: () => 'A fire extinguisher hisses nearby.',
+  cluck: () => 'Bawk bawk!',
+  fart: () => 'Pfffrrrt.',
 };
 
 const WEAPON_SFX: Record<WeaponKind, Sfx> = {
@@ -496,6 +502,9 @@ const WEAPON_SFX: Record<WeaponKind, Sfx> = {
   flamethrower: 'swing',
   blowgun: 'swing',
   rpg: 'shotgun',
+  webShooter: 'swing',
+  fartGun: 'swing',
+  chickenGun: 'swing',
 };
 const SOUND_SFX: Record<SoundKind, Sfx> = {
   kick: 'kick',
@@ -507,6 +516,8 @@ const SOUND_SFX: Record<SoundKind, Sfx> = {
   beep: 'click',
   explosion: 'explosion',
   extinguisher: 'drawer',
+  cluck: 'click',
+  fart: 'thud',
 };
 
 /** Loudness by how many rooms away a sound is (floors count as steps). */

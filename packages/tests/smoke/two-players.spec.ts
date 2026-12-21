@@ -89,17 +89,26 @@ test('two players join, move, open a door, and use the map', async ({ browser })
 
   // A spawns facing a door. With 150 ms round trip, prediction moves A at once,
   // well before the server has seen the input.
+  // Watch every frame (a slow CI frame must not fail this): on the first frame A has moved
+  // 0.1 m, the server must not have moved A yet.
   const before = (await state(a)).self!.pos;
+  const firstMove = a.evaluate(
+    (from) =>
+      new Promise<number>((resolve) => {
+        const w = window as unknown as { __spycraft: DebugState };
+        const look = () => {
+          const s = w.__spycraft;
+          const moved = Math.hypot(s.self!.pos.x - from.x, s.self!.pos.z - from.z);
+          if (moved > 0.1) resolve(Math.hypot(s.server!.pos.x - from.x, s.server!.pos.z - from.z));
+          else requestAnimationFrame(look);
+        };
+        look();
+      }),
+    before,
+  );
   await a.keyboard.down('KeyW');
-  await a.waitForTimeout(80);
-  const early = await state(a);
-  expect(Math.hypot(early.self!.pos.x - before.x, early.self!.pos.z - before.z)).toBeGreaterThan(
-    0.1,
-  );
-  expect(Math.hypot(early.server!.pos.x - before.x, early.server!.pos.z - before.z)).toBeLessThan(
-    0.05,
-  );
-  await a.waitForTimeout(920);
+  expect(await firstMove).toBeLessThan(0.05);
+  await a.waitForTimeout(1000);
   await a.keyboard.up('KeyW');
   // The server agrees with where A ended up.
   await expect

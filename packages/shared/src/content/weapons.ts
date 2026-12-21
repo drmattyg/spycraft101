@@ -28,8 +28,18 @@ export interface WeaponDef {
   color: number;
   /** A status effect on whoever it hits. */
   onHit?: { effect: EffectKind; seconds: number };
-  /** Projectile weapons: flight speed (m/s) and the blast where it lands. */
-  projectile?: { speed: number; blastRadius: number; lifeSeconds: number };
+  /**
+   * Projectile weapons: what flies, its speed (m/s) and lifetime, and the blast
+   * where it lands (0 for none).
+   */
+  projectile?: {
+    kind: 'rocket' | 'web' | 'egg';
+    speed: number;
+    blastRadius: number;
+    lifeSeconds: number;
+  };
+  /** Leaves a cloud where the shot ends (the fart gun). */
+  cloud?: true;
   /** You can carry more than one (revolvers are trap parts). */
   stacks?: true;
 }
@@ -186,7 +196,53 @@ export const WEAPONS = {
     noiseRooms: 3,
     color: 0x4a5a2a,
     onHit: { effect: 'burning', seconds: 3 },
-    projectile: { speed: 18, blastRadius: 3.5, lifeSeconds: 3 },
+    projectile: { kind: 'rocket', speed: 18, blastRadius: 3.5, lifeSeconds: 3 },
+  },
+  webShooter: {
+    name: 'Web shooter',
+    mode: 'projectile',
+    arc: 0,
+    damage: 0,
+    cooldown: 1.0,
+    range: 30,
+    pellets: 1,
+    spread: 0,
+    falloffStart: 30,
+    falloffMin: 1,
+    noiseRooms: 0,
+    color: 0xe8e8f0,
+    onHit: { effect: 'webbed', seconds: 10 },
+    projectile: { kind: 'web', speed: 22, blastRadius: 0, lifeSeconds: 1.5 },
+  },
+  fartGun: {
+    ...gun,
+    name: 'Fart gun',
+    damage: 0,
+    cooldown: 1.2,
+    range: 5,
+    pellets: 1,
+    spread: 0,
+    falloffStart: 5,
+    falloffMin: 1,
+    noiseRooms: 1,
+    color: 0x8aa040,
+    onHit: { effect: 'woozy', seconds: 8 },
+    cloud: true,
+  },
+  chickenGun: {
+    name: 'Chicken gun',
+    mode: 'projectile',
+    arc: 0,
+    damage: 0,
+    cooldown: 1.0,
+    range: 30,
+    pellets: 1,
+    spread: 0,
+    falloffStart: 30,
+    falloffMin: 1,
+    noiseRooms: 1,
+    color: 0xf0e0b0,
+    projectile: { kind: 'egg', speed: 14, blastRadius: 0, lifeSeconds: 2 },
   },
 } as const satisfies Record<string, WeaponDef>;
 
