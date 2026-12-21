@@ -304,7 +304,7 @@ function onSnapshot(s: SnapshotMsg): void {
   }
   inventory = s.inventory;
   floorItems = s.floorItems;
-  if (s.busy && !busy && (s.busy.kind === 'search' || s.busy.kind === 'safe')) {
+  if (s.busy && !busy && (s.busy.kind === 'search' || s.busy.kind === 'pick')) {
     // The server doesn't say which container; it's the one you were looking at.
     const t = findTarget(
       building,
