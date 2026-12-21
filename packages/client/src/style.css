@@ -675,3 +675,66 @@ button.tile:hover:not(:disabled) {
   width: 52px;
   height: 52px;
 }
+
+/* Your own status effects (ui/status-fx.ts). */
+#status-fx .fx {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.4s;
+}
+#status-fx .fx.on {
+  opacity: 1;
+}
+#status-fx .fx-burning {
+  background: radial-gradient(
+    ellipse at 50% 30%,
+    rgba(255, 140, 0, 0) 40%,
+    rgba(255, 110, 0, 0.55) 80%,
+    rgba(255, 60, 0, 0.85) 100%
+  );
+}
+#status-fx .fx-burning.on {
+  animation: fx-flicker 0.18s infinite alternate;
+}
+#status-fx .fx-poisoned {
+  background: radial-gradient(
+    ellipse at center,
+    rgba(40, 200, 40, 0) 50%,
+    rgba(40, 170, 40, 0.5) 100%
+  );
+}
+#status-fx .fx-poisoned.on {
+  animation: fx-pulse 1.6s infinite ease-in-out;
+}
+#status-fx .fx-stunned {
+  background: radial-gradient(
+    ellipse at center,
+    rgba(200, 230, 255, 0.05) 30%,
+    rgba(120, 180, 255, 0.55) 100%
+  );
+}
+#status-fx .fx-stunned.on {
+  animation: fx-flicker 0.07s infinite alternate;
+}
+#status-fx .fx-webbed {
+  background-size: 100% 100%;
+}
+@keyframes fx-flicker {
+  from {
+    opacity: 0.55;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes fx-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 1;
+  }
+}

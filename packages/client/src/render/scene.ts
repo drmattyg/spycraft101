@@ -5,8 +5,9 @@ import { buildFurniture, FURNITURE_ANIM, fillTray, type FurnitureView } from './
 import { itemModel } from './models.ts';
 import { buildRoomShells, flatLight, MeshSet, roomLight, texturedMaterial } from './rooms.ts';
 import { StaticTexture } from './textures.ts';
-import { Effects } from './effects.ts';
+import { Effects, webTexture } from './effects.ts';
 import { Movers } from './movers.ts';
+import { propModel } from './props.ts';
 import { buildViewModel, FIST_Z, muzzleFlash, type ViewModel } from './viewmodels.ts';
 import {
   type AvatarId,
@@ -18,6 +19,8 @@ import {
   type EntityState,
   type ItemKind,
   type OpenContainerState,
+  type EffectTimes,
+  roomAt,
   type TrapState,
   containerItemSpot,
   type Vec3,
@@ -59,6 +62,15 @@ const VIEW = {
 /** Your own view when killed: drops to the floor and rolls onto its side. */
 const DEATH_CAM = { fall: 0.6, floorEye: 0.25, roll: 1.25, pitch: 0.25 };
 
+/** View shake from blasts (metres of jitter at point blank, fading out by `boomRange`) and stuns. */
+const SHAKE = { boom: 0.25, boomRange: 12, stunned: 0.04, decay: 0.9 };
+/** Proximity mines are drawn a bit bigger than life so they read on the floor. */
+const MINE_SCALE = 1.5;
+/** Woozy sway, radians. */
+const WOOZY = { pitch: 0.06, yaw: 0.08, roll: 0.12 };
+/** Status particles on other spies: one burst every `every` seconds. */
+const STATUS_FX = { every: 0.06, flames: 3, bubbleChance: 0.35, gasChance: 0.3 };
+
 interface ContainerAnim {
   view: FurnitureView;
   open: number;
@@ -77,7 +89,13 @@ export class GameScene {
   readonly renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(70, 1, 0.05, 80);
-  private others = new Map<string, { rig: AvatarRig; avatar: AvatarId; last: number }>();
+  private others = new Map<
+    string,
+    { rig: AvatarRig; avatar: AvatarId; last: number; fxAcc: number; web: THREE.Mesh | null }
+  >();
+  /** Your own status effects, for swaying and shaking the view. */
+  private selfFx: EffectTimes = { burning: 0, stunned: 0, poisoned: 0, woozy: 0, webbed: 0 };
+  private shakeAmount = 0;
   private roomGroups: THREE.Group[] = [];
   private doors: DoorView[] = [];
   private floorItemMeshes = new Map<number, THREE.Group>();
@@ -87,7 +105,7 @@ export class GameScene {
   private lastRender = performance.now();
   private effects = new Effects();
   /** Rockets, webs, eggs, gas and chickens. */
-  readonly movers = new Movers();
+  readonly movers: Movers;
   /** Seconds-ish progress of your own death fall, 0..1. */
   private selfDead = 0;
   private selfIsDead = false;
@@ -112,6 +130,7 @@ export class GameScene {
   private fog = new THREE.Fog(COLORS.dark, 8, 26);
 
   constructor(canvas: HTMLCanvasElement) {
+    this.movers = new Movers(this.effects);
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: false,
@@ -150,6 +169,8 @@ export class GameScene {
     this.searching = null;
     this.tracers = [];
     this.effects.clear();
+    this.movers.clear();
+    this.shakeAmount = 0;
     this.setupScene();
   }
 
@@ -222,12 +243,55 @@ export class GameScene {
     this.tracers.push({ line, until: performance.now() + 90 });
   }
 
-  /** Visible gunfire: a muzzle blast (for other players' guns) and sparks where it hit. */
-  shotFx(from: Vec3, to: Vec3, mine: boolean): void {
+  /** Visible gunfire: a muzzle blast (for other players' guns), then whatever the gun throws. */
+  shotFx(from: Vec3, to: Vec3, mine: boolean, weapon: WeaponKind): void {
     const a = new THREE.Vector3(from.x, from.y, from.z);
     const b = new THREE.Vector3(to.x, to.y, to.z);
-    if (!mine) this.effects.muzzleBlast(a, b);
-    this.effects.impact(b);
+    switch (weapon) {
+      case 'flamethrower':
+        return this.effects.flameJet(a, b);
+      case 'laser':
+      case 'taser':
+        return this.effects.bolt(a, b, weapon);
+      case 'blowgun':
+        return this.effects.dart(a, b);
+      case 'fartGun':
+        return this.effects.gasJet(a, b);
+      case 'webShooter':
+      case 'chickenGun':
+        return;
+      case 'rpg':
+        if (!mine) this.effects.muzzleBlast(a, b);
+        return;
+      case 'fists':
+      case 'pipe':
+        return;
+      default:
+        this.addTracer(from, to);
+        if (!mine) this.effects.muzzleBlast(a, b);
+        this.effects.impact(b);
+    }
+  }
+
+  /** A blast you can see; the view shakes more the closer you are. */
+  explosion(pos: Vec3, radius: number): void {
+    const b = this.building;
+    const floor = b ? b.rooms[roomAt(pos)]!.bounds.min.y : pos.y - 0.5;
+    this.effects.explosion(new THREE.Vector3(pos.x, pos.y, pos.z), radius, floor);
+    const d = Math.hypot(
+      pos.x - this.lastEye.x,
+      pos.y - this.lastEye.y - TUNING.player.eyeHeight,
+      pos.z - this.lastEye.z,
+    );
+    this.shakeAmount = Math.max(
+      this.shakeAmount,
+      SHAKE.boom * Math.max(0, 1 - d / SHAKE.boomRange),
+    );
+  }
+
+  /** Your own status effects: woozy sways the view, stunned shakes it. */
+  setSelfEffects(fx: EffectTimes): void {
+    this.selfFx = fx;
   }
 
   /** You died: the view drops to the floor and tips over. */
@@ -255,6 +319,17 @@ export class GameScene {
         const ring = new THREE.Mesh(new THREE.RingGeometry(0.25, 0.4, 16), this.mat(color, true));
         ring.rotation.x = -Math.PI / 2;
         ring.position.set(c.x, rug.box.max.y + 0.02, c.z);
+        g.add(ring);
+      }
+      if (t.pos) {
+        // A proximity mine on the floor, with a coloured ring saying whose it is.
+        const mine = propModel('proxMineTrap');
+        mine.scale.setScalar(MINE_SCALE);
+        mine.position.set(t.pos.x, t.pos.y, t.pos.z);
+        g.add(mine);
+        const ring = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.38, 16), this.mat(color, true));
+        ring.rotation.x = -Math.PI / 2;
+        ring.position.set(t.pos.x, t.pos.y + 0.015, t.pos.z);
         g.add(ring);
       }
       const mount = t.mount === null ? undefined : b.furniture[t.mount];
@@ -599,7 +674,7 @@ export class GameScene {
       let o = this.others.get(e.id);
       if (!o || o.avatar !== e.avatar) {
         if (o) this.scene.remove(o.rig.root);
-        o = { rig: new AvatarRig(e.avatar), avatar: e.avatar, last: now };
+        o = { rig: new AvatarRig(e.avatar), avatar: e.avatar, last: now, fxAcc: 0, web: null };
         this.scene.add(o.rig.root);
         this.others.set(e.id, o);
       }
@@ -607,6 +682,7 @@ export class GameScene {
       o.last = now;
       const p = new THREE.Vector3(e.pos.x, e.pos.y, e.pos.z);
       o.rig.update(dt, p, e.yaw, e.dead, e.weapon);
+      this.statusFx(o, p, e.effects, dt);
       if (e.dead) {
         // Under the chest of a spy who fell backwards.
         const back = new THREE.Vector3(Math.sin(e.yaw), 0, Math.cos(e.yaw)).multiplyScalar(0.9);
@@ -616,8 +692,54 @@ export class GameScene {
     for (const [id, o] of this.others) {
       if (!seen.has(id)) {
         this.scene.remove(o.rig.root);
+        if (o.web) this.scene.remove(o.web);
         this.others.delete(id);
       }
+    }
+  }
+
+  /** Flames, sparks, bubbles, gas and webs on a spy with status effects. */
+  private statusFx(
+    o: { fxAcc: number; web: THREE.Mesh | null },
+    pos: THREE.Vector3,
+    fx: EffectTimes,
+    dt: number,
+  ): void {
+    o.fxAcc += dt;
+    if (o.fxAcc >= STATUS_FX.every) {
+      o.fxAcc = 0;
+      const body = () =>
+        new THREE.Vector3(
+          pos.x + (Math.random() - 0.5) * 0.4,
+          pos.y + 0.2 + Math.random() * 1.4,
+          pos.z + (Math.random() - 0.5) * 0.4,
+        );
+      const head = new THREE.Vector3(pos.x, pos.y + 1.85, pos.z);
+      if (fx.burning > 0) for (let i = 0; i < STATUS_FX.flames; i++) this.effects.lick(body());
+      if (fx.stunned > 0) this.effects.puff(head.clone(), 'zap');
+      if (fx.poisoned > 0 && Math.random() < STATUS_FX.bubbleChance)
+        this.effects.puff(body(), 'poison');
+      if (fx.woozy > 0 && Math.random() < STATUS_FX.gasChance)
+        this.effects.puff(head.clone(), 'gas');
+    }
+    if (fx.webbed > 0 && !o.web) {
+      o.web = new THREE.Mesh(
+        new THREE.PlaneGeometry(1.1, 1.9),
+        new THREE.MeshBasicMaterial({
+          map: webTexture(),
+          transparent: true,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        }),
+      );
+      this.scene.add(o.web);
+    } else if (fx.webbed <= 0 && o.web) {
+      this.scene.remove(o.web);
+      o.web = null;
+    }
+    if (o.web) {
+      o.web.position.set(pos.x, pos.y + 0.95, pos.z);
+      o.web.quaternion.copy(this.camera.quaternion);
     }
   }
 
@@ -626,7 +748,7 @@ export class GameScene {
     const dt = Math.min(0.1, (now - this.lastRender) / 1000);
     this.lastRender = now;
     this.animateFurniture(now, dt);
-    this.movers.tick(now);
+    this.movers.tick(now, this.camera);
     this.tvStatic.update(now);
     if (this.rotor) this.rotor.rotation.y = now / 60;
     this.tracers = this.tracers.filter((t) => {
@@ -639,11 +761,18 @@ export class GameScene {
     if (this.selfIsDead) this.selfDead = Math.min(1, this.selfDead + dt / DEATH_CAM.fall);
     const fall = this.selfDead * this.selfDead;
     const eyeY = TUNING.player.eyeHeight * (1 - fall) + DEATH_CAM.floorEye * fall;
-    this.camera.position.set(eye.x, eye.y + eyeY, eye.z);
+    // Woozy: a slow drunken sway. Stunned and explosions: a shake.
+    const sec = now / 1000;
+    const woozy = this.selfFx.woozy > 0 && !this.selfIsDead ? 1 : 0;
+    const shake =
+      this.shakeAmount + (this.selfFx.stunned > 0 && !this.selfIsDead ? SHAKE.stunned : 0);
+    this.shakeAmount *= Math.pow(SHAKE.decay, dt * 60);
+    const jitter = () => (Math.random() - 0.5) * shake;
+    this.camera.position.set(eye.x + jitter(), eye.y + eyeY + jitter(), eye.z + jitter());
     this.camera.rotation.set(
-      pitch * (1 - fall) + DEATH_CAM.pitch * fall,
-      yaw,
-      DEATH_CAM.roll * fall,
+      pitch * (1 - fall) + DEATH_CAM.pitch * fall + woozy * WOOZY.pitch * Math.sin(sec * 1.3),
+      yaw + woozy * WOOZY.yaw * Math.sin(sec * 0.9),
+      DEATH_CAM.roll * fall + woozy * WOOZY.roll * Math.sin(sec * 0.7) + jitter() * 0.3,
       'YXZ',
     );
     this.viewModel.visible = !this.selfIsDead;

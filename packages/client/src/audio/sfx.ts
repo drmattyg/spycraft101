@@ -25,7 +25,18 @@ export type Sfx =
   | 'door'
   | 'drawer'
   | 'thud'
-  | 'explosion';
+  | 'explosion'
+  | 'smg'
+  | 'taser'
+  | 'laser'
+  | 'flame'
+  | 'blowgun'
+  | 'rpg'
+  | 'beep'
+  | 'hiss'
+  | 'web'
+  | 'fart'
+  | 'cluck';
 
 export class SoundBoard {
   private ctx: AudioContext | null = null;
@@ -94,6 +105,51 @@ export class SoundBoard {
         // Pump: two clacks.
         this.noise(t + 0.45, 0.05, volume * 0.35, 3500, 0.2);
         return this.noise(t + 0.6, 0.05, volume * 0.35, 3000, 0.2);
+      case 'smg':
+        this.tone(t, 180, 70, 0.06, volume * 0.5, 'sine');
+        return this.noise(t, 0.09, volume * 0.8, 5000, 0.6);
+      case 'taser':
+        // Electric crackle: a buzzing saw and a few sharp ticks.
+        this.tone(t, 90, 110, 0.45, volume * 0.35, 'sawtooth');
+        this.tone(t, 2400, 1600, 0.4, volume * 0.06, 'square');
+        for (let i = 0; i < 5; i++) this.noise(t + i * 0.08, 0.03, volume * 0.5, 6000, 0.2);
+        return;
+      case 'laser':
+        // Pew.
+        this.tone(t, 1800, 260, 0.22, volume * 0.35, 'square');
+        return this.tone(t, 2600, 400, 0.18, volume * 0.2, 'sawtooth');
+      case 'flame':
+        this.noise(t, 0.3, volume * 0.5, 900, 0.3);
+        return this.tone(t, 60, 50, 0.3, volume * 0.2, 'sine');
+      case 'blowgun':
+        // A breathy phut.
+        this.noise(t, 0.08, volume * 0.5, 1800, 0.8);
+        return this.tone(t + 0.02, 500, 300, 0.05, volume * 0.15, 'sine');
+      case 'rpg':
+        // Thump, then the rocket motor whooshing away.
+        this.tone(t, 110, 40, 0.25, volume, 'sine');
+        this.noise(t, 0.2, volume * 0.6, 1500, 0.7);
+        return this.noise(t + 0.05, 1.0, volume * 0.45, 2500, 0.95);
+      case 'beep':
+        return this.tone(t, 1250, 1250, 0.08, volume * 0.35, 'sine');
+      case 'hiss':
+        return this.noise(t, 0.9, volume * 0.45, 7000, 0.3);
+      case 'web':
+        // Thwip.
+        this.tone(t, 900, 2400, 0.08, volume * 0.2, 'triangle');
+        return this.noise(t, 0.12, volume * 0.4, 5000, 0.6);
+      case 'fart':
+        // A long, wobbling raspberry.
+        this.tone(t, 95, 60, 0.6, volume * 0.5, 'sawtooth');
+        this.tone(t + 0.02, 120, 70, 0.5, volume * 0.3, 'square');
+        return this.noise(t, 0.6, volume * 0.25, 400, 0.5);
+      case 'cluck':
+        // Bawk-bawk.
+        for (let i = 0; i < 2; i++) {
+          this.tone(t + i * 0.14, 700, 1100, 0.06, volume * 0.35, 'square');
+          this.noise(t + i * 0.14, 0.05, volume * 0.2, 2500, 0.4);
+        }
+        return;
       case 'footstep':
         return this.noise(t, 0.06, volume * 0.18, 500 + Math.random() * 200, 0.5);
       case 'door':

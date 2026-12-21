@@ -19,6 +19,28 @@ export const EFFECTS = {
   poolGrowMs: 1400,
   /** Pools fade after this long (they stay under dropped bags until the bag goes). */
   poolMs: 60_000,
+  /** Explosions: core flash, fireballs, smoke and flying sparks. Sizes scale with blast radius. */
+  boomMs: 260,
+  fireMs: 650,
+  boomSmokeMs: 2200,
+  debrisMs: 700,
+  debrisSpeed: 7,
+  gravity: 9,
+  scorchMs: 90_000,
+  /** Flamethrower: flame balls per shot, how long they take to reach the end. */
+  jetFlames: 7,
+  jetMs: 320,
+  /** Laser and taser bolts. */
+  beamMs: 140,
+  beamWidth: 0.05,
+  /** Blowgun darts fly at this speed, m/s. */
+  dartSpeed: 30,
+  /** One lick of fire on a burning spy, and a status puff. */
+  lickMs: 450,
+  lickSize: 0.45,
+  puffMs: 900,
+  /** Rocket exhaust puffs. */
+  trailMs: 900,
 };
 
 function glowTexture(key: string, inner: string, mid: string): THREE.Texture {
@@ -54,6 +76,55 @@ export function blastTexture(): THREE.Texture {
   });
 }
 
+function scorchTexture(): THREE.Texture {
+  return customTexture('scorch', 64, 64, (g) => {
+    const c = g.ctx;
+    const grad = c.createRadialGradient(32, 32, 0, 32, 32, 32);
+    grad.addColorStop(0, 'rgba(10,8,6,0.95)');
+    grad.addColorStop(0.55, 'rgba(25,20,15,0.75)');
+    grad.addColorStop(1, 'rgba(30,25,20,0)');
+    c.fillStyle = grad;
+    c.fillRect(0, 0, 64, 64);
+    // Streaks thrown out from the middle.
+    c.strokeStyle = 'rgba(15,12,10,0.7)';
+    for (let i = 0; i < 16; i++) {
+      const a = g.rand() * Math.PI * 2;
+      c.lineWidth = 1 + g.rand() * 2;
+      c.beginPath();
+      c.moveTo(32 + Math.cos(a) * 14, 32 + Math.sin(a) * 14);
+      c.lineTo(32 + Math.cos(a) * (24 + g.rand() * 8), 32 + Math.sin(a) * (24 + g.rand() * 8));
+      c.stroke();
+    }
+  });
+}
+
+/** A cobweb: spokes and a spiral, for webbed spies. */
+export function webTexture(): THREE.Texture {
+  return customTexture('web', 64, 64, (g) => {
+    const c = g.ctx;
+    c.strokeStyle = 'rgba(245,245,255,0.95)';
+    c.lineWidth = 1.5;
+    const spokes = 10;
+    for (let i = 0; i < spokes; i++) {
+      const a = (i / spokes) * Math.PI * 2 + g.rand() * 0.2;
+      c.beginPath();
+      c.moveTo(32, 32);
+      c.lineTo(32 + Math.cos(a) * 31, 32 + Math.sin(a) * 31);
+      c.stroke();
+    }
+    c.lineWidth = 1;
+    for (let r = 4; r < 31; r += 4) {
+      c.beginPath();
+      for (let i = 0; i <= spokes; i++) {
+        const a = (i / spokes) * Math.PI * 2;
+        const rr = r + (g.rand() - 0.5) * 1.5;
+        c.lineTo(32 + Math.cos(a) * rr, 32 + Math.sin(a) * rr);
+      }
+      c.stroke();
+    }
+  });
+}
+
 function bloodTexture(): THREE.Texture {
   return customTexture('blood', 64, 64, (g) => {
     const c = g.ctx;
@@ -83,6 +154,8 @@ function bloodTexture(): THREE.Texture {
   });
 }
 
+type SpriteKind = 'blast' | 'smoke' | 'spark' | 'flame' | 'zap' | 'poison' | 'gas' | 'web';
+
 interface Live {
   obj: THREE.Object3D;
   born: number;
@@ -94,7 +167,7 @@ export class Effects {
   readonly group = new THREE.Group();
   private live: Live[] = [];
   private pools = new Map<string, Live>();
-  private mats: Record<'blast' | 'smoke' | 'spark' | 'blood', THREE.Material>;
+  private mats: Record<SpriteKind | 'blood' | 'scorch', THREE.Material>;
   private quad = new THREE.PlaneGeometry(1, 1);
 
   constructor() {
@@ -109,10 +182,31 @@ export class Effects {
     this.mats = {
       blast: add(blastTexture()),
       spark: add(glowTexture('spark', 'rgba(255,255,220,1)', 'rgba(255,200,80,0.8)')),
+      flame: add(glowTexture('flame', 'rgba(255,240,170,1)', 'rgba(255,120,20,0.85)')),
+      zap: add(glowTexture('zap', 'rgba(230,245,255,1)', 'rgba(80,160,255,0.85)')),
+      poison: add(glowTexture('poison', 'rgba(220,255,200,1)', 'rgba(60,200,60,0.8)')),
       smoke: new THREE.MeshBasicMaterial({
         map: glowTexture('smoke', 'rgba(200,200,200,0.55)', 'rgba(160,160,160,0.3)'),
         transparent: true,
         depthWrite: false,
+      }),
+      gas: new THREE.MeshBasicMaterial({
+        map: glowTexture('gas', 'rgba(150,190,60,0.6)', 'rgba(120,160,40,0.35)'),
+        transparent: true,
+        depthWrite: false,
+      }),
+      web: new THREE.MeshBasicMaterial({
+        map: webTexture(),
+        transparent: true,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      }),
+      scorch: new THREE.MeshBasicMaterial({
+        map: scorchTexture(),
+        transparent: true,
+        depthWrite: false,
+        polygonOffset: true,
+        polygonOffsetFactor: -1,
       }),
       blood: new THREE.MeshBasicMaterial({
         map: bloodTexture(),
@@ -124,7 +218,7 @@ export class Effects {
     };
   }
 
-  private sprite(kind: 'blast' | 'smoke' | 'spark', pos: THREE.Vector3, size: number): THREE.Mesh {
+  private sprite(kind: SpriteKind, pos: THREE.Vector3, size: number): THREE.Mesh {
     const m = new THREE.Mesh(this.quad, (this.mats[kind] as THREE.MeshBasicMaterial).clone());
     m.position.copy(pos);
     m.scale.setScalar(size);
@@ -165,6 +259,241 @@ export class Effects {
     });
   }
 
+  /** A short-lived sprite that drifts by `vel` (m/s), with gravity `fall`, growing and fading. */
+  private particle(
+    kind: SpriteKind,
+    at: THREE.Vector3,
+    vel: THREE.Vector3,
+    size: number,
+    life: number,
+    grow = 1,
+    fall = 0,
+    opacity = 1,
+  ): void {
+    const m = this.sprite(kind, at, size);
+    const start = at.clone();
+    const secs = life / 1000;
+    this.add(m, life, (t) => {
+      const s = t * secs;
+      m.position.copy(start).addScaledVector(vel, s);
+      m.position.y -= 0.5 * fall * s * s;
+      m.scale.setScalar(size * (1 + t * (grow - 1)));
+      (m.material as THREE.MeshBasicMaterial).opacity = opacity * (1 - t);
+    });
+  }
+
+  /** A blast of radius `radius` at `at`, with a scorch mark on the floor at `floorY`. */
+  explosion(at: THREE.Vector3, radius: number, floorY: number): void {
+    const r = Math.max(0.6, radius);
+    const core = this.sprite('blast', at, r * 1.2);
+    this.add(core, EFFECTS.boomMs, (t) => {
+      core.scale.setScalar(r * (1.2 + t * 1.3));
+      (core.material as THREE.MeshBasicMaterial).opacity = 1 - t;
+    });
+    const rand = () =>
+      new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5);
+    for (let i = 0; i < 9; i++) {
+      const off = rand().multiplyScalar(r * 0.8);
+      this.particle(
+        'flame',
+        at.clone().add(off),
+        off.clone().multiplyScalar(1.5),
+        r * 0.7,
+        EFFECTS.fireMs * (0.7 + Math.random() * 0.5),
+        2,
+      );
+    }
+    for (let i = 0; i < 7; i++) {
+      const off = rand().multiplyScalar(r * 0.7);
+      const up = new THREE.Vector3(off.x * 0.4, 0.5 + Math.random() * 0.4, off.z * 0.4);
+      this.particle(
+        'smoke',
+        at.clone().add(off),
+        up,
+        r * 0.8,
+        EFFECTS.boomSmokeMs * (0.7 + Math.random() * 0.4),
+        2.5,
+        0,
+        0.9,
+      );
+    }
+    for (let i = 0; i < 14; i++) {
+      const v = rand()
+        .normalize()
+        .multiplyScalar(EFFECTS.debrisSpeed * (0.5 + Math.random() * 0.5));
+      v.y = Math.abs(v.y) + 1.5;
+      this.particle('spark', at.clone(), v, 0.18, EFFECTS.debrisMs, 0.5, EFFECTS.gravity);
+    }
+    const scorch = new THREE.Mesh(this.quad, (this.mats.scorch as THREE.MeshBasicMaterial).clone());
+    scorch.rotation.x = -Math.PI / 2;
+    scorch.rotation.z = Math.random() * Math.PI * 2;
+    scorch.position.set(at.x, floorY + 0.012, at.z);
+    scorch.scale.setScalar(r * 1.6);
+    this.group.add(scorch);
+    this.add(scorch, EFFECTS.scorchMs, (t) => {
+      (scorch.material as THREE.MeshBasicMaterial).opacity = t > 0.9 ? (1 - t) * 10 : 1;
+    });
+  }
+
+  /** A flamethrower jet from `from` to `to`. */
+  flameJet(from: THREE.Vector3, to: THREE.Vector3): void {
+    const dir = to.clone().sub(from);
+    const len = dir.length();
+    dir.normalize();
+    const start = from.clone().addScaledVector(dir, 0.4);
+    for (let i = 0; i < EFFECTS.jetFlames; i++) {
+      const spread = new THREE.Vector3(
+        Math.random() - 0.5,
+        Math.random() * 0.6,
+        Math.random() - 0.5,
+      );
+      const vel = dir
+        .clone()
+        .multiplyScalar(len / (EFFECTS.jetMs / 1000))
+        .addScaledVector(spread, 1.2);
+      const at = start.clone().addScaledVector(dir, (i / EFFECTS.jetFlames) * 0.4);
+      this.particle('flame', at, vel, 0.25, EFFECTS.jetMs * (0.8 + Math.random() * 0.4), 4);
+    }
+  }
+
+  /** A fart gun's green gust rolling out towards `to`. */
+  gasJet(from: THREE.Vector3, to: THREE.Vector3): void {
+    const dir = to.clone().sub(from);
+    const len = dir.length();
+    dir.normalize();
+    for (let i = 0; i < 6; i++) {
+      const spread = new THREE.Vector3(
+        Math.random() - 0.5,
+        Math.random() * 0.3,
+        Math.random() - 0.5,
+      );
+      const vel = dir.clone().multiplyScalar((len / (EFFECTS.jetMs * 3)) * 1000 * (0.5 + i / 8));
+      vel.addScaledVector(spread, 0.5);
+      this.particle(
+        'gas',
+        from.clone().addScaledVector(dir, 0.4),
+        vel,
+        0.4,
+        EFFECTS.jetMs * 3,
+        3,
+        0,
+        0.9,
+      );
+    }
+  }
+
+  /** A laser bolt (red) or taser zap (blue, jagged) from `from` to `to`. */
+  bolt(from: THREE.Vector3, to: THREE.Vector3, kind: 'laser' | 'taser'): void {
+    const pts: THREE.Vector3[] = [];
+    if (kind === 'laser') pts.push(from, to);
+    else {
+      const n = 10;
+      for (let i = 0; i <= n; i++) {
+        const p = from.clone().lerp(to, i / n);
+        if (i > 0 && i < n)
+          p.add(
+            new THREE.Vector3(
+              Math.random() - 0.5,
+              Math.random() - 0.5,
+              Math.random() - 0.5,
+            ).multiplyScalar(0.18),
+          );
+        pts.push(p);
+      }
+    }
+    const color = kind === 'laser' ? 0xff2040 : 0x80c0ff;
+    const group = new THREE.Group();
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i]!;
+      const b = pts[i + 1]!;
+      const len = a.distanceTo(b);
+      const w = kind === 'laser' ? EFFECTS.beamWidth : EFFECTS.beamWidth * 0.5;
+      const seg = new THREE.Mesh(
+        new THREE.CylinderGeometry(w, w, len, 5, 1, true),
+        new THREE.MeshBasicMaterial({
+          color,
+          transparent: true,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        }),
+      );
+      seg.position.copy(a).lerp(b, 0.5);
+      seg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+      group.add(seg);
+    }
+    this.group.add(group);
+    this.add(group, EFFECTS.beamMs, (t) => {
+      for (const c of group.children)
+        ((c as THREE.Mesh).material as THREE.MeshBasicMaterial).opacity = 1 - t;
+    });
+    this.particle(
+      kind === 'laser' ? 'flame' : 'zap',
+      to.clone(),
+      new THREE.Vector3(),
+      0.5,
+      EFFECTS.beamMs * 2,
+      1.5,
+    );
+  }
+
+  /** A poison dart flying from `from` to `to`. */
+  dart(from: THREE.Vector3, to: THREE.Vector3): void {
+    const dir = to.clone().sub(from);
+    const len = dir.length();
+    const life = Math.max(60, (len / EFFECTS.dartSpeed) * 1000);
+    const m = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.008, 0.008, 0.16, 4),
+      new THREE.MeshBasicMaterial({ color: 0x6a8a3a, transparent: true }),
+    );
+    m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.clone().normalize());
+    this.group.add(m);
+    this.add(m, life, (t) => m.position.copy(from).lerp(to, t));
+  }
+
+  /** One lick of flame rising from a burning spy. */
+  lick(at: THREE.Vector3): void {
+    const up = new THREE.Vector3(
+      (Math.random() - 0.5) * 0.3,
+      1 + Math.random() * 0.6,
+      (Math.random() - 0.5) * 0.3,
+    );
+    this.particle(
+      'flame',
+      at,
+      up,
+      EFFECTS.lickSize * (0.6 + Math.random() * 0.6),
+      EFFECTS.lickMs,
+      0.4,
+    );
+  }
+
+  /** A status puff: blue sparks (stunned), green bubbles (poisoned) or a gas wisp (woozy). */
+  puff(at: THREE.Vector3, kind: 'zap' | 'poison' | 'gas'): void {
+    const vel =
+      kind === 'zap'
+        ? new THREE.Vector3(
+            Math.random() - 0.5,
+            Math.random() - 0.5,
+            Math.random() - 0.5,
+          ).multiplyScalar(1.5)
+        : new THREE.Vector3((Math.random() - 0.5) * 0.2, 0.4, (Math.random() - 0.5) * 0.2);
+    const size = kind === 'zap' ? 0.15 : kind === 'poison' ? 0.12 : 0.45;
+    this.particle(
+      kind,
+      at,
+      vel,
+      size,
+      kind === 'zap' ? EFFECTS.puffMs / 3 : EFFECTS.puffMs,
+      kind === 'gas' ? 2 : 1,
+    );
+  }
+
+  /** Rocket exhaust: a flame flicker and a puff of smoke left hanging behind it. */
+  exhaust(at: THREE.Vector3): void {
+    this.particle('flame', at, new THREE.Vector3(), 0.3, 90, 0.5);
+    this.particle('smoke', at, new THREE.Vector3(0, 0.15, 0), 0.25, EFFECTS.trailMs, 3, 0, 0.8);
+  }
+
   /** A pool of blood spreading on the floor at `at`. Keyed so it is only made once. */
   bloodPool(key: string, at: THREE.Vector3): void {
     if (this.pools.has(key)) return;
@@ -194,8 +523,12 @@ export class Effects {
       const t = (now - l.born) / l.life;
       if (t >= 1) {
         this.group.remove(l.obj);
-        const m = l.obj as THREE.Mesh;
-        (m.material as THREE.Material).dispose();
+        l.obj.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (!m.isMesh) return;
+          (m.material as THREE.Material).dispose();
+          if (m.geometry !== this.quad) m.geometry.dispose();
+        });
         for (const [k, p] of this.pools) if (p === l) this.pools.delete(k);
         return false;
       }
