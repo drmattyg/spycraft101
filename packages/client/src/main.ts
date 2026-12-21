@@ -40,6 +40,10 @@ import {
   type MoverState,
   type SnapshotMsg,
   type Vec3,
+  type ItemKind,
+  type McguffinState,
+  type OpenContainerState,
+  containerItemSpot,
 } from '@spycraft/shared';
 import { SoundBoard, type Sfx } from './audio/sfx.ts';
 import { InputController } from './input/input.ts';
@@ -221,8 +225,11 @@ let selectedTrap: number | null = null;
 let bags: BagState[] = [];
 /** Local guess at weapon cooldown, only for instant recoil feedback. */
 let localCooldown = 0;
-/** Containers you have searched and found empty. */
-const searchedEmpty = new Set<number>();
+/** Opened containers in view, and what is left in them. */
+let openContainers: OpenContainerState[] = [];
+/** Last contents shown per open container, to update the drawer only on change. */
+const shownContents = new Map<number, string>();
+let mcguffins: McguffinState[] = [];
 let seq = 0;
 let acc = 0;
 let lastFrame = 0;
@@ -273,7 +280,7 @@ function startMatch(seed: number, state: MoverState, ackSeq: number): void {
     className: 'hint',
     textContent: input.touch
       ? 'Left thumb: move. Drag on the right: turn. Tap ? for all controls.'
-      : 'Click to look around (or use a controller). Click to fire. WASD move, Space jump, E use/search, F lock with a key, 1-5 weapons, M map, Tab crafting, T place trap, G scanner, R disarm. H for all controls.',
+      : 'Click to look around (or use a controller). Click to fire. WASD move, Space jump, E use/open/take, F lock with a key, 1-5 weapons, M map, Tab crafting, T place trap, G scanner, R disarm. H for all controls.',
   });
   document.body.append(hint);
   lastFrame = performance.now();
@@ -289,7 +296,9 @@ function resetMatchState(): void {
   traps = [];
   busy = null;
   selectedTrap = null;
-  searchedEmpty.clear();
+  openContainers = [];
+  shownContents.clear();
+  mcguffins = [];
   correction = { x: 0, y: 0, z: 0 };
 }
 
@@ -303,9 +312,22 @@ function onSnapshot(s: SnapshotMsg): void {
     setDoorSolid(collision, building.doors[d.id]!, d.open || d.broken);
     scene?.setDoor(d.id, d);
   }
+  if (s.inventory.length > inventory.length) sfx.play('pickup');
   inventory = s.inventory;
   floorItems = s.floorItems;
-  if (s.busy && !busy && (s.busy.kind === 'search' || s.busy.kind === 'pick')) {
+  openContainers = s.openContainers;
+  mcguffins = s.mcguffins;
+  if (map) map.mcguffins = mcguffins;
+  for (const c of openContainers) {
+    const key = c.items.map((i) => i.kind).join();
+    if (shownContents.get(c.furnitureId) === key) continue;
+    shownContents.set(c.furnitureId, key);
+    scene?.showFound(
+      c.furnitureId,
+      c.items.map((i) => i.kind),
+    );
+  }
+  if (s.busy && !busy && s.busy.kind === 'pick') {
     // The server doesn't say which container; it's the one you were looking at.
     const t = findTarget(
       building,
@@ -479,11 +501,6 @@ function onEvent(e: GameEvent, sawShot = false): void {
       say(SOUND_TEXT[e.sound](floorName(e.room)));
       if (!(sawShot && e.sound === 'gunshot')) sfx.play(SOUND_SFX[e.sound], loudness(e.room));
       return;
-    case 'searched':
-      if (e.found.length === 0 && e.furnitureId >= 0) searchedEmpty.add(e.furnitureId);
-      if (e.furnitureId >= 0) scene?.showFound(e.furnitureId, e.found);
-      if (e.found.length) sfx.play('pickup');
-      return;
     case 'shot':
       scene?.addTracer(e.from, e.to);
       scene?.shotFx(e.from, e.to, e.by === debug.playerId);
@@ -592,10 +609,24 @@ function placePrompt(b: Building, mover: MoverState): string | null {
   return null;
 }
 
+/** Items showing in opened containers in a room, where they are drawn. */
+function insideItems(room: number): { id: number; kind: ItemKind; pos: Vec3 }[] {
+  const out: { id: number; kind: ItemKind; pos: Vec3 }[] = [];
+  for (const c of openContainers) {
+    const f = building!.furniture[c.furnitureId]!;
+    if (f.room !== room) continue;
+    c.items.forEach((it, i) =>
+      out.push({ id: it.id, kind: it.kind, pos: containerItemSpot(f, i, c.items.length) }),
+    );
+  }
+  return out;
+}
+
 function promptFor(b: Building, mover: MoverState): string {
   const place = placePrompt(b, mover);
   if (place) return place;
-  const t = findTarget(b, mover, floorItems, { bags });
+  const inside = insideItems(roomAt(mover.pos));
+  const t = findTarget(b, mover, [...floorItems, ...inside], { bags });
   const hasKey = inventory.some((i) => i.kind === 'key');
   const snips = inventory.some((i) => i.kind === 'snippers');
   if (snips && (!t || mover.pitch <= -TUNING.player.lookDownPitch)) {
@@ -603,21 +634,26 @@ function promptFor(b: Building, mover: MoverState): string {
     if (rug) return '[R] check under the rug for a trap';
   }
   if (!t) return '';
-  if (t.kind === 'bag') return '[E] search the dropped bag';
+  if (t.kind === 'bag') return '[E] take everything from the dropped bag';
   if (t.kind === 'floorItem') {
-    const it = floorItems.find((f) => f.id === t.itemId);
+    const it = floorItems.find((f) => f.id === t.itemId) ?? inside.find((f) => f.id === t.itemId);
     return it ? `[E] pick up ${ITEMS[it.kind].name}` : '';
   }
   if (t.kind === 'furniture') {
     const name = FURNITURE[t.furniture.kind].name.toLowerCase();
+    const open = openContainers.find((c) => c.furnitureId === t.furniture.id);
+    if (open) {
+      const first = open.items[0];
+      return first ? `[E] take ${ITEMS[first.kind].name}` : `The ${name} is empty`;
+    }
     const pick = inventory.some((i) => i.kind === 'lockpick');
     if (t.furniture.kind === 'painting' && !pick)
       return 'Wall safe behind the painting: needs a lockpick';
     const what =
       t.furniture.kind === 'painting'
         ? 'pick the wall safe behind the painting'
-        : `search the ${name}`;
-    return `[E] ${what}${searchedEmpty.has(t.furniture.id) ? ' (empty last time)' : ''}`;
+        : `open the ${name}`;
+    return `[E] ${what}`;
   }
   const d = doorStates[t.door.id];
   if (d?.broken) return 'Smashed door';
@@ -642,7 +678,7 @@ const CONTROLS: [string, string, string][] = [
   ['Turn', 'Mouse (click to capture) / ← →', 'Right stick'],
   ['Fire', 'Left click / J / Ctrl', 'ZR or ZL'],
   ['Jump', 'Space', 'B (bottom)'],
-  ['Use, open, search, kick', 'E', 'A (right)'],
+  ['Use, open, take, kick', 'E', 'A (right)'],
   ['Lock or unlock with a key', 'F', 'Y (left)'],
   ['Next weapon', 'Q / wheel', 'X (top)'],
   ['Pick weapon', '1-5', 'D-pad'],
@@ -654,6 +690,25 @@ const CONTROLS: [string, string, string][] = [
   ['Map', 'M', '−'],
   ['This help', 'H', 'Home'],
 ];
+/** A big ✕ in a panel's corner, easy to hit with a thumb. */
+function closeButton(close: () => void): HTMLButtonElement {
+  const b = Object.assign(document.createElement('button'), {
+    className: 'close',
+    textContent: '✕',
+    title: 'Close',
+  });
+  b.addEventListener('click', (e) => {
+    e.stopPropagation();
+    close();
+  });
+  b.addEventListener('touchend', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    close();
+  });
+  return b;
+}
+
 function toggleHelp(): void {
   helpPanel.hidden = !helpPanel.hidden;
   if (helpPanel.hidden) return;
@@ -673,7 +728,12 @@ function toggleHelp(): void {
     'p',
     'Find the four mcguffins on floors 2 and 3, then climb to the roof and step onto the helipad.',
   );
-  helpPanel.replaceChildren(cell('h2', 'Controls  (H to close)'), goal, table);
+  helpPanel.replaceChildren(
+    closeButton(toggleHelp),
+    cell('h2', 'Controls  (H to close)'),
+    goal,
+    table,
+  );
 }
 
 const pickCanvas = Object.assign(document.createElement('canvas'), {
@@ -738,7 +798,7 @@ function drawCraft(): void {
   craftKey = key;
   const el = (tag: string, text = '', cls = '') =>
     Object.assign(document.createElement(tag), { textContent: text, className: cls });
-  const rows: HTMLElement[] = [el('h2', 'Crafting  (Tab to close)')];
+  const rows: HTMLElement[] = [closeButton(toggleCraft), el('h2', 'Crafting  (Tab to close)')];
   RECIPES.forEach((r, n) => {
     const missing = missingFor(r, inventory);
     const row = el('div', '', `recipe${missing.length ? '' : ' ready'}`);
@@ -860,8 +920,8 @@ function frame(now: number): void {
     acc -= STEP_MS;
     if (!playing || !predictor) continue;
     const a = input.actions;
-    // The server holds you still while snared; predict the same.
-    const stuck = me.snared > 0;
+    // The server holds you still while snared or dead; predict the same.
+    const stuck = me.snared > 0 || me.dead;
     const cmd: InputCommand = {
       seq: ++seq,
       moveX: stuck ? 0 : a.moveX,

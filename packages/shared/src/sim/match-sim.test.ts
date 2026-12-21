@@ -119,55 +119,64 @@ describe('items', () => {
     }
   });
 
-  it('searching a container takes a second and reveals its contents to the searcher only', () => {
-    const s = sim();
-    const [fid, items] = [...s.containers].find(
-      ([id]) => s.building.furniture[id]!.kind !== 'painting',
-    )!;
+  it('opening a container is instant; items show to anyone in view and are taken one by one', () => {
+    let s = sim();
+    let entry = [...s.containers].find(
+      ([id, items]) => s.building.furniture[id]!.kind !== 'painting' && items.length >= 2,
+    );
+    for (let seed = 1; !entry; seed++) {
+      s = sim(seed);
+      entry = [...s.containers].find(
+        ([id, items]) => s.building.furniture[id]!.kind !== 'painting' && items.length >= 2,
+      );
+    }
+    const [fid, items] = entry;
+    const ids = items.map((i) => i.id);
     const f = s.building.furniture[fid]!;
     const c = {
       x: (f.box.min.x + f.box.max.x) / 2,
       y: f.box.min.y,
       z: (f.box.min.z + f.box.max.z) / 2,
     };
-    // Stand 1 m in front of it.
     const fwd = { x: -Math.sin(f.facing), z: -Math.cos(f.facing) };
     const depth = Math.max(f.box.max.x - f.box.min.x, f.box.max.z - f.box.min.z) / 2;
-    place(
-      s,
-      'a',
-      {
-        x: c.x + fwd.x * (depth + 0.8),
-        y: s.building.rooms[f.room]!.bounds.min.y,
-        z: c.z + fwd.z * (depth + 0.8),
-      },
-      c,
-    );
+    const y = s.building.rooms[f.room]!.bounds.min.y;
+    place(s, 'a', { x: c.x + fwd.x * (depth + 0.8), y, z: c.z + fwd.z * (depth + 0.8) }, c);
+    // B is elsewhere and sees nothing of it.
+    inRoom(s, 'b', f.room === 0 ? 8 : 0);
+    expect(s.snapshotFor('a')!.openContainers).toEqual([]);
     s.use('a');
-    expect(s.players.get('a')!.busy?.kind).toBe('search');
-    runSeconds(s, TUNING.items.searchTime);
-    const snap = s.snapshotFor('a')!;
-    expect(snap.inventory.map((i) => i.id)).toEqual(items.map((i) => i.id));
-    expect(snap.events.some((e) => e.t === 'searched')).toBe(true);
-    expect(s.snapshotFor('b')!.events.some((e) => e.t === 'searched')).toBe(false);
+    expect(s.players.get('a')!.busy).toBeNull();
+    expect(s.players.get('a')!.inventory).toEqual([]);
+    const open = s.snapshotFor('a')!.openContainers;
+    expect(open).toEqual([
+      { furnitureId: fid, items: items.map((i) => ({ id: i.id, kind: i.kind })) },
+    ]);
+    expect(s.snapshotFor('b')!.openContainers).toEqual([]);
+    // Each E takes one item.
+    s.use('a');
+    expect(s.players.get('a')!.inventory).toHaveLength(1);
+    while (s.players.get('a')!.inventory.length < ids.length) s.use('a');
+    expect(
+      s.players
+        .get('a')!
+        .inventory.map((i) => i.id)
+        .sort(),
+    ).toEqual([...ids].sort());
+    // Still open, now empty.
+    expect(s.snapshotFor('a')!.openContainers).toEqual([{ furnitureId: fid, items: [] }]);
+    s.use('a');
+    expect(s.players.get('a')!.inventory).toHaveLength(ids.length);
   });
 
-  it('moving away interrupts a search', () => {
+  it('shows the room of every mcguffin, and who carries one', () => {
     const s = sim();
-    const f = s.building.furniture.find((x) => x.kind === 'drawers' || x.kind === 'tv')!;
-    const c = {
-      x: (f.box.min.x + f.box.max.x) / 2,
-      y: f.box.min.y,
-      z: (f.box.min.z + f.box.max.z) / 2,
-    };
-    const fwd = { x: -Math.sin(f.facing), z: -Math.cos(f.facing) };
-    const start = { x: c.x + fwd.x * 1.1, y: f.box.min.y, z: c.z + fwd.z * 1.1 };
-    place(s, 'a', start, c);
-    s.use('a');
-    expect(s.players.get('a')!.busy).not.toBeNull();
-    place(s, 'a', { ...start, x: start.x + fwd.x * 1.5, z: start.z + fwd.z * 1.5 });
-    s.step();
-    expect(s.players.get('a')!.busy).toBeNull();
+    const m = s.snapshotFor('a')!.mcguffins;
+    expect(m).toHaveLength(4);
+    for (const x of m) expect(x.room).not.toBeNull();
+    s.giveItem('b', { kind: 'gizmo' });
+    const gizmo = s.snapshotFor('a')!.mcguffins.filter((x) => x.kind === 'gizmo');
+    expect(gizmo.some((x) => x.holder === 'opponent' && x.room === null)).toBe(true);
   });
 
   it('picks up an item on the floor', () => {

@@ -5,7 +5,7 @@ import type { TrapKind } from '../content/traps.ts';
 import type { InputCommand, MoverState } from '../sim/movement.ts';
 import type { Vec3 } from '../util/math.ts';
 
-export const PROTOCOL_VERSION = 9;
+export const PROTOCOL_VERSION = 10;
 
 // ---- Client to server ----
 
@@ -143,8 +143,6 @@ export type GameEvent =
   | { t: 'message'; text: string }
   /** room is the room the sound came from (-1 if unknown). */
   | { t: 'sound'; sound: SoundKind; room: number }
-  /** furnitureId is -1 for a dropped bag. */
-  | { t: 'searched'; furnitureId: number; found: ItemKind[] }
   /** A shot you can see, for tracers and muzzle flashes. */
   | { t: 'shot'; by: string; weapon: WeaponKind; from: Vec3; to: Vec3 }
   /** You took damage; fromYaw is the direction it came from. */
@@ -175,7 +173,7 @@ export interface SelfStatus {
   placing: { itemId: number; door: number } | null;
 }
 
-export type BusyKind = 'search' | 'kick' | 'arm' | 'pick' | 'disarm';
+export type BusyKind = 'kick' | 'arm' | 'pick' | 'disarm';
 
 /** A trap you know about: your own, or one your scanner revealed. */
 export interface TrapState {
@@ -220,8 +218,22 @@ export interface SnapshotMsg {
   me: SelfStatus;
   bags: BagState[];
   traps: TrapState[];
+  /** Opened containers in rooms you can see, with what is still inside (drawn at containerItemSpot). */
+  openContainers: OpenContainerState[];
+  /** Where each mcguffin is, for the map. The opponent's position is never given. */
+  mcguffins: McguffinState[];
   /** Seconds left on the match timer, or null when there is none. */
   timeLeft: number | null;
+}
+export interface OpenContainerState {
+  furnitureId: number;
+  items: { id: number; kind: ItemKind }[];
+}
+export interface McguffinState {
+  kind: ItemKind;
+  /** The room it lies in, or null while someone carries it. */
+  room: number | null;
+  holder: 'you' | 'opponent' | null;
 }
 export interface ErrorMsg {
   t: 'error';

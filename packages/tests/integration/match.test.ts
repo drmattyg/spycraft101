@@ -106,7 +106,7 @@ describe('two bots over a real server', () => {
     a.close();
   });
 
-  it('searches a chest of drawers, finds a key, locks a door, and then has to kick it', async () => {
+  it('opens a chest of drawers, takes a key, locks a door, and then has to kick it', async () => {
     // Pick seeds where the spawn room's drawers hide a key and the spawn room's door starts unlocked.
     let target: { fid: number } | null = null;
     let seed = 0;
@@ -141,9 +141,16 @@ describe('two bots over a real server', () => {
     expect(roomAt(a.state!.pos)).toBe(f.room);
     await a.face(c.x, c.z);
     a.send({ t: 'action', kind: 'use' });
-    const searched = await a.waitFor('snapshot', (s) => s.events.some((e) => e.t === 'searched'));
-    const found = searched.events.find((e) => e.t === 'searched');
-    expect(found).toMatchObject({ furnitureId: target.fid });
+    // It opens at once and shows what is inside; each E takes one thing.
+    const opened = await a.waitFor('snapshot', (s) =>
+      s.openContainers.some((c) => c.furnitureId === target.fid),
+    );
+    const inside = opened.openContainers.find((c) => c.furnitureId === target.fid)!.items;
+    expect(inside.some((i) => i.kind === 'key')).toBe(true);
+    for (let n = 0; n < inside.length; n++) {
+      a.send({ t: 'action', kind: 'use' });
+      await a.waitFor('snapshot', (s) => s.inventory.length > n, 3000);
+    }
     const withKey = await a.waitFor('snapshot', (s) => s.inventory.some((i) => i.kind === 'key'));
     expect(withKey.inventory.find((i) => i.kind === 'key')!.uses).toBe(3);
 

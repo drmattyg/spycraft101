@@ -77,8 +77,6 @@ export const TUNING = {
     bagSize: 12,
     /** Chance a spawned item goes in a container rather than on the floor. */
     containerChance: 0.25,
-    /** Seconds to search a container. */
-    searchTime: 1,
     /** Seconds per kick at a locked door. */
     kickTime: 1,
     /** Chance each kick breaks a locked door. */
