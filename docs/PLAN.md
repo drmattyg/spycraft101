@@ -81,9 +81,13 @@ Not in M1: lockpicking, disarming, status effects beyond the snap trap's snare, 
 - Physics decision gate (section 7) happens before this milestone starts.
 - Vertical aim if any weapon or room design needs it.
 
+### Art pass (pulled forward, runs alongside M2)
+
+At Matt's request on 2026-12-21 the N64-style art pass runs in parallel with M2, client rendering only: textured rooms with baked vertex lighting, modelled furniture whose drawers open to show their contents, animated spy models, and gun models. One PR per piece.
+
 ### M4 and later (not planned in detail)
 
-Art pass and avatars, sound and music, TVs playing lo-fi video, richer room layouts, iPhone version (touch controls, installable web app, then a native wrapper if released), accounts or friend lists if wanted.
+Sound and music, TVs playing lo-fi video, richer room layouts, iPhone version (touch controls, installable web app, then a native wrapper if released), accounts or friend lists if wanted.
 
 **Input needed before M2:** Matt's full gun and trap list. The systems in section 6 are designed so new entries are data, but anything that needs new physics should be known before M2 planning.
 
