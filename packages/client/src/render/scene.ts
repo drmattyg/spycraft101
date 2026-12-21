@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { LitMeshBuilder } from './lit-mesh.ts';
-import { buildRoomShells, flatLight, MeshSet, texturedMaterial } from './rooms.ts';
+import { buildFurniture, FURNITURE_ANIM, fillTray, type FurnitureView } from './furniture.ts';
+import { itemModel } from './models.ts';
+import { buildRoomShells, flatLight, MeshSet, roomLight, texturedMaterial } from './rooms.ts';
+import { StaticTexture } from './textures.ts';
 import {
   AVATARS,
-  FURNITURE,
-  ITEMS,
   ROOF_INDEX,
   WEAPONS,
   TUNING,
@@ -36,6 +37,17 @@ function boxMesh(b: Aabb, material: THREE.Material): THREE.Mesh {
   return mesh;
 }
 
+interface ContainerAnim {
+  view: FurnitureView;
+  open: number;
+  target: number;
+  /** Until this time the container stays open showing what was found. */
+  holdUntil: number;
+}
+
+/** How long a searched container stays open showing what you found, ms. */
+const SHOW_FOUND_MS = 2200;
+
 interface DoorView {
   info: DoorInfo;
   pivot: THREE.Group;
@@ -49,7 +61,11 @@ export class GameScene {
   private others = new Map<string, THREE.Group>();
   private roomGroups: THREE.Group[] = [];
   private doors: DoorView[] = [];
-  private floorItemMeshes = new Map<number, THREE.Mesh>();
+  private floorItemMeshes = new Map<number, THREE.Group>();
+  private furniture = new Map<number, ContainerAnim>();
+  private searching: number | null = null;
+  private tvStatic = new StaticTexture();
+  private lastRender = performance.now();
   private bagMeshes = new Map<number, THREE.Mesh>();
   private trapViews = new Map<number, THREE.Group>();
   private rotor: THREE.Mesh | null = null;
@@ -93,6 +109,8 @@ export class GameScene {
     this.floorItemMeshes.clear();
     this.bagMeshes.clear();
     this.trapViews.clear();
+    this.furniture.clear();
+    this.searching = null;
     this.tracers = [];
     this.setupScene();
   }
@@ -318,32 +336,9 @@ export class GameScene {
       this.scene.add(g);
     }
     for (const f of b.furniture) {
-      const def = FURNITURE[f.kind];
-      const g = this.roomGroups[f.room]!;
-      g.add(boxMesh(f.box, this.mat(def.color)));
-      if (f.kind === 'tv') {
-        // Screen: a lighter panel on the top half of the front.
-        const fx = -Math.sin(f.facing) * 0.01;
-        const fz = -Math.cos(f.facing) * 0.01;
-        const b2 = f.box;
-        const inset = 0.08;
-        const along = Math.abs(Math.sin(f.facing)) < 0.5 ? 'x' : 'z';
-        const front = {
-          x: fx > 0 ? b2.max.x : fx < 0 ? b2.min.x : 0,
-          z: fz > 0 ? b2.max.z : fz < 0 ? b2.min.z : 0,
-        };
-        const screen: Aabb =
-          along === 'x'
-            ? {
-                min: { x: b2.min.x + inset, y: b2.min.y + 0.55, z: front.z - 0.01 },
-                max: { x: b2.max.x - inset, y: b2.max.y - inset, z: front.z + 0.01 },
-              }
-            : {
-                min: { x: front.x - 0.01, y: b2.min.y + 0.55, z: b2.min.z + inset },
-                max: { x: front.x + 0.01, y: b2.max.y - inset, z: b2.max.z - inset },
-              };
-        g.add(boxMesh(screen, this.mat(0x7fa7a0, true)));
-      }
+      const view = buildFurniture(f, roomLight(b.rooms[f.room]!), this.tvStatic);
+      this.roomGroups[f.room]!.add(view.root);
+      this.furniture.set(f.id, { view, open: 0, target: 0, holdUntil: 0 });
     }
     this.buildHelicopter(b);
     const ladderSets = new Map<number, MeshSet>();
@@ -416,6 +411,40 @@ export class GameScene {
     }
   }
 
+  /** The container you are searching (opens while you search), or null. */
+  setSearching(id: number | null): void {
+    if (id === this.searching) return;
+    const old = this.searching === null ? undefined : this.furniture.get(this.searching);
+    if (old && old.holdUntil < performance.now()) old.target = 0;
+    this.searching = id;
+    const c = id === null ? undefined : this.furniture.get(id);
+    if (c) c.target = 1;
+  }
+
+  /** Shows what a search turned up inside the open container for a moment. */
+  showFound(id: number, kinds: readonly ItemKind[]): void {
+    const c = this.furniture.get(id);
+    if (!c) return;
+    fillTray(c.view, kinds);
+    c.target = 1;
+    c.holdUntil = performance.now() + SHOW_FOUND_MS;
+  }
+
+  private animateFurniture(now: number, dt: number): void {
+    for (const [id, c] of this.furniture) {
+      if (c.holdUntil && now > c.holdUntil) {
+        c.holdUntil = 0;
+        c.view.tray?.clear();
+        if (id !== this.searching) c.target = 0;
+      }
+      if (c.open === c.target) continue;
+      const step = FURNITURE_ANIM.speed * dt;
+      c.open =
+        c.open < c.target ? Math.min(c.target, c.open + step) : Math.max(c.target, c.open - step);
+      c.view.pose(c.open);
+    }
+  }
+
   setDoor(id: number, state: { open: boolean; locked: boolean; broken: boolean }): void {
     const d = this.doors[id];
     if (!d) return;
@@ -435,16 +464,15 @@ export class GameScene {
       seen.add(it.id);
       let m = this.floorItemMeshes.get(it.id);
       if (!m) {
-        m = boxMesh(
-          { min: { x: -0.15, y: 0, z: -0.08 }, max: { x: 0.15, y: 0.06, z: 0.08 } },
-          this.mat(ITEMS[it.kind].color, true),
-        );
+        m = itemModel(it.kind);
+        // Big enough to spot from across the room.
+        m.scale.setScalar(1.6);
         this.scene.add(m);
         this.floorItemMeshes.set(it.id, m);
       }
       m.position.set(
         it.pos.x,
-        it.pos.y + 0.03 + Math.sin(performance.now() / 300 + it.id) * 0.03,
+        it.pos.y + 0.05 + Math.sin(performance.now() / 300 + it.id) * 0.03,
         it.pos.z,
       );
       m.rotation.y += 0.02;
@@ -515,6 +543,10 @@ export class GameScene {
 
   render(eye: Vec3, yaw: number, pitch = 0): void {
     const now = performance.now();
+    const dt = Math.min(0.1, (now - this.lastRender) / 1000);
+    this.lastRender = now;
+    this.animateFurniture(now, dt);
+    this.tvStatic.update(now);
     if (this.rotor) this.rotor.rotation.y = now / 60;
     this.tracers = this.tracers.filter((t) => {
       if (t.until > now) return true;

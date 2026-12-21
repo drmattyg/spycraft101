@@ -236,6 +236,112 @@ const lamp: Draw = (g) => {
   for (let x = 6; x < g.w - 4; x += 6) g.fill(0xe8dcb8, x, 3, 1, g.h - 6);
 };
 
+const furnitureWood: Draw = (g) => {
+  const base = 0x8b5a2b;
+  g.fill(base);
+  for (let i = 0; i < 14; i++) {
+    const y = Math.floor(g.rand() * g.h);
+    g.fill(base, 0, y, g.w, 1, 0.78 + g.rand() * 0.1);
+  }
+  // A knot.
+  g.fill(base, 20, 40, 5, 3, 0.65);
+  g.noise(0.06);
+};
+
+const rug: Draw = (g) => {
+  const red = 0x7a1f2b;
+  const navy = 0x1f2a4a;
+  const cream = 0xd8c8a0;
+  g.fill(red);
+  g.fill(navy, 3, 3, g.w - 6, g.h - 6);
+  g.fill(red, 6, 6, g.w - 12, g.h - 12);
+  // Border dots.
+  for (let x = 6; x < g.w - 6; x += 4) {
+    g.fill(cream, x, 4, 2, 1);
+    g.fill(cream, x, g.h - 5, 2, 1);
+  }
+  // Central medallion: concentric diamonds.
+  const cx = g.w / 2;
+  const cy = g.h / 2;
+  const colors = [navy, cream, red, navy, cream];
+  for (let i = 0; i < colors.length; i++) {
+    const r = 16 - i * 3;
+    g.ctx.fillStyle = `#${colors[i]!.toString(16).padStart(6, '0')}`;
+    g.ctx.beginPath();
+    g.ctx.moveTo(cx - r * 1.4, cy);
+    g.ctx.lineTo(cx, cy - r);
+    g.ctx.lineTo(cx + r * 1.4, cy);
+    g.ctx.lineTo(cx, cy + r);
+    g.ctx.fill();
+  }
+  // Corner motifs.
+  for (const [x, y] of [
+    [10, 10],
+    [g.w - 14, 10],
+    [10, g.h - 14],
+    [g.w - 14, g.h - 14],
+  ] as const)
+    g.fill(cream, x, y, 4, 4);
+  g.noise(0.14);
+};
+
+const picture: Draw = (g) => {
+  // A moody seascape at dusk: sky, mountains, sea, a little moon.
+  for (let y = 0; y < g.h * 0.55; y++) g.fill(0x2a3a6a, 0, y, g.w, 1, 0.7 + (y / g.h) * 1.1);
+  g.fill(0xf0e0a0, 44, 7, 5, 5);
+  g.ctx.fillStyle = '#2b3b2b';
+  g.ctx.beginPath();
+  g.ctx.moveTo(0, g.h * 0.55);
+  g.ctx.lineTo(14, g.h * 0.3);
+  g.ctx.lineTo(26, g.h * 0.45);
+  g.ctx.lineTo(38, g.h * 0.25);
+  g.ctx.lineTo(g.w, g.h * 0.55);
+  g.ctx.fill();
+  for (let y = Math.floor(g.h * 0.55); y < g.h; y++)
+    g.fill(0x1f3a50, 0, y, g.w, 1, 0.8 + g.rand() * 0.3);
+  g.noise(0.1);
+};
+
+const brass: Draw = (g) => {
+  g.fill(0xc9a227);
+  for (let y = 0; y < g.h; y += 3) g.fill(0xc9a227, 0, y, g.w, 1, 1.2);
+  g.noise(0.1);
+};
+
+const steel: Draw = (g) => {
+  g.fill(0x5a6068);
+  g.noise(0.08);
+  g.bevel(0, 0, g.w, g.h, 0x5a6068, true, 2);
+};
+
+const outlet: Draw = (g) => {
+  g.fill(0xeeeae0);
+  g.bevel(0, 0, g.w, g.h, 0xeeeae0, true, 1);
+  g.fill(0x202020, 5, 4, 1, 3);
+  g.fill(0x202020, 10, 4, 1, 3);
+  g.fill(0x202020, 5, 10, 1, 3);
+  g.fill(0x202020, 10, 10, 1, 3);
+};
+
+const safeFront: Draw = (g) => {
+  steel(g);
+  // Dial.
+  g.ctx.fillStyle = '#c8c8c8';
+  g.ctx.beginPath();
+  g.ctx.arc(g.w / 2, g.h / 2, 8, 0, Math.PI * 2);
+  g.ctx.fill();
+  g.ctx.fillStyle = '#303030';
+  g.ctx.beginPath();
+  g.ctx.arc(g.w / 2, g.h / 2, 4, 0, Math.PI * 2);
+  g.ctx.fill();
+  for (let a = 0; a < 12; a++) {
+    const x = g.w / 2 + Math.cos((a / 12) * Math.PI * 2) * 6.5;
+    const y = g.h / 2 + Math.sin((a / 12) * Math.PI * 2) * 6.5;
+    g.fill(0x303030, Math.round(x), Math.round(y), 1, 1);
+  }
+  g.fill(0xb0b0b0, g.w - 9, g.h / 2 - 1, 6, 2);
+};
+
 // ---------------------------------------------------------------- registry
 
 export const TEXTURE_DEFS = {
@@ -252,9 +358,50 @@ export const TEXTURE_DEFS = {
   metal: { w: 16, h: 16, draw: metal },
   lamp: { w: 32, h: 32, draw: lamp },
   trim: { w: 32, h: 32, draw: trim },
+  wood: { w: 32, h: 64, draw: furnitureWood },
+  rug: { w: 64, h: 48, draw: rug },
+  picture: { w: 64, h: 48, draw: picture },
+  brass: { w: 16, h: 16, draw: brass },
+  steel: { w: 32, h: 32, draw: steel },
+  outlet: { w: 16, h: 16, draw: outlet },
+  safe: { w: 32, h: 32, draw: safeFront },
 } satisfies Record<string, { w: number; h: number; draw: Draw }>;
 
 export type TextureName = keyof typeof TEXTURE_DEFS;
+
+/** Animated TV static, redrawn a few times a second while a TV is on screen. */
+export class StaticTexture {
+  readonly texture: THREE.CanvasTexture;
+  private painter: Painter;
+  private next = 0;
+  constructor(w = 48, h = 36) {
+    const canvas = document.createElement('canvas');
+    canvas.width = w;
+    canvas.height = h;
+    this.painter = new Painter(canvas.getContext('2d', { willReadFrequently: true })!, w, h, 7);
+    this.texture = new THREE.CanvasTexture(canvas);
+    this.texture.colorSpace = THREE.SRGBColorSpace;
+    this.update(0);
+  }
+  update(now: number): void {
+    if (now < this.next) return;
+    this.next = now + 70;
+    const g = this.painter;
+    const img = g.ctx.createImageData(g.w, g.h);
+    const roll = Math.floor(now / 40) % g.h;
+    for (let i = 0; i < img.data.length; i += 4) {
+      const row = i / 4 / g.w;
+      const band = Math.abs(row - roll) < 3 ? 40 : 0;
+      const v = 60 + g.rand() * 150 + band;
+      img.data[i] = v * 0.85;
+      img.data[i + 1] = v;
+      img.data[i + 2] = v * 0.95;
+      img.data[i + 3] = 255;
+    }
+    g.ctx.putImageData(img, 0, 0);
+    this.texture.needsUpdate = true;
+  }
+}
 
 const cache = new Map<TextureName, THREE.CanvasTexture>();
 
