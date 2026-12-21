@@ -13,6 +13,7 @@ export * from './sim/match-sim.ts';
 export * from './sim/combat.ts';
 export * from './content/weapons.ts';
 export * from './content/traps.ts';
+export * from './content/effects.ts';
 export * from './content/recipes.ts';
 export * from './content/items.ts';
 export * from './net/prediction.ts';

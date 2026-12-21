@@ -1,11 +1,12 @@
+import type { EffectKind } from './effects.ts';
 import type { FurnitureKind } from './furniture.ts';
 import type { ItemKind } from './items.ts';
 
 /** Where a trap can be fixed. */
-export type TrapAnchor = 'door' | FurnitureKind;
+export type TrapAnchor = 'door' | 'floor' | FurnitureKind;
 
 /** What sets a trap off. */
-export type TrapTrigger = 'doorOpened' | 'steppedOn';
+export type TrapTrigger = 'doorOpened' | 'steppedOn' | 'containerOpened' | 'proximity';
 
 export interface TrapDef {
   name: string;
@@ -20,7 +21,9 @@ export interface TrapDef {
   /** Gun traps fire this weapon from the mount toward the anchor. */
   fires?: 'revolver';
   /** Status effect applied to the victim, and for how long. */
-  effect?: { kind: 'snared'; seconds: number };
+  effect?: { kind: 'snared' | EffectKind; seconds: number };
+  /** Explodes: everyone within radius takes damage falling off from the centre to a third at the edge. */
+  blast?: { radius: number };
   /** Short description for the crafting screen. */
   blurb: string;
 }
@@ -45,6 +48,29 @@ export const TRAPS = {
     damage: 30,
     effect: { kind: 'snared', seconds: 2 },
     blurb: 'Hidden under a rug. Whoever steps on it is hurt and stuck for 2 s.',
+  },
+  propane: {
+    name: 'Propane trap',
+    item: 'propaneTrap',
+    anchors: ['drawers', 'tv', 'painting'],
+    trigger: 'containerOpened',
+    needsMount: false,
+    damage: 15,
+    effect: { kind: 'burning', seconds: 6 },
+    blast: { radius: 2.5 },
+    blurb: 'Hidden in a closed drawer, TV or safe. Whoever opens it is caught in a fireball.',
+  },
+  proxMine: {
+    name: 'Proximity mine',
+    item: 'proxMineTrap',
+    anchors: ['floor'],
+    trigger: 'proximity',
+    needsMount: false,
+    damage: 40,
+    effect: { kind: 'burning', seconds: 6 },
+    blast: { radius: 3 },
+    blurb:
+      'Dropped on the floor. Beeps when someone comes close, then blows up and sets them alight.',
   },
 } as const satisfies Record<string, TrapDef>;
 

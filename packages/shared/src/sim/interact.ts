@@ -56,7 +56,7 @@ export function findFurniture(
  * Where your view meets the floor when you look down, within reach, or null.
  * Lets you pick a rug or an item at your feet by looking at it.
  */
-function lookSpot(s: MoverState): { x: number; z: number; dist: number } | null {
+export function lookSpot(s: MoverState): { x: number; z: number; dist: number } | null {
   const P = TUNING.player;
   if (s.pitch > -P.lookDownPitch) return null;
   const dist = P.eyeHeight / Math.tan(-s.pitch);
@@ -132,7 +132,8 @@ export function findTarget(
   for (const d of doorsOfRoom(b, room)) consider({ kind: 'door', door: d }, d.box);
   if (opts.doorsOnly) return best;
   for (const f of b.furniture) {
-    if (f.room !== room || !FURNITURE[f.kind].container) continue;
+    const def: { container: unknown; usable?: true } = FURNITURE[f.kind];
+    if (f.room !== room || !(def.container || def.usable)) continue;
     consider({ kind: 'furniture', furniture: f }, f.box);
   }
   for (const it of floorItems) {
