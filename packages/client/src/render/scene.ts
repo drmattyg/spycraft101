@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import { LitMeshBuilder } from './lit-mesh.ts';
+import { buildRoomShells, flatLight, MeshSet, texturedMaterial } from './rooms.ts';
 import {
   AVATARS,
   FURNITURE,
@@ -18,14 +20,7 @@ import {
 
 /** Vertical resolution the scene renders at before being scaled up, for the retro look. */
 const INTERNAL_LINES = 480;
-const WALL_COLORS = [0x7b8a9a, 0x8a9a7b, 0x9a8a7b];
 const COLORS = {
-  floor: 0x5a3e2b,
-  ceiling: 0x6e6a5e,
-  roof: 0x4a4a50,
-  parapet: 0x6a6a70,
-  door: 0x6b4423,
-  ladder: 0xb0b0b8,
   sky: 0x24324a,
   helipad: 0x3a3a40,
   helicopter: 0x3d5a3d,
@@ -317,25 +312,10 @@ export class GameScene {
 
   buildBuilding(b: Building): void {
     this.building = b;
-    this.roomGroups = Array.from({ length: b.rooms.length + 1 }, () => {
-      const g = new THREE.Group();
+    this.roomGroups = buildRoomShells(b);
+    for (const g of this.roomGroups) {
       g.visible = false;
       this.scene.add(g);
-      return g;
-    });
-    for (const s of b.solids) {
-      const floorNo = s.room === ROOF_INDEX ? 0 : b.rooms[s.room]!.floor;
-      const color =
-        s.kind === 'wall'
-          ? WALL_COLORS[floorNo]!
-          : s.kind === 'floor'
-            ? s.room === ROOF_INDEX
-              ? COLORS.roof
-              : COLORS.floor
-            : s.kind === 'ceiling'
-              ? COLORS.ceiling
-              : COLORS.parapet;
-      this.roomGroups[s.room]!.add(boxMesh(s.box, this.mat(color, s.kind === 'ceiling')));
     }
     for (const f of b.furniture) {
       const def = FURNITURE[f.kind];
@@ -366,36 +346,38 @@ export class GameScene {
       }
     }
     this.buildHelicopter(b);
+    const ladderSets = new Map<number, MeshSet>();
     for (const l of b.ladders) {
       const v = l.volume;
-      const g = this.roomGroups[l.from]!;
+      let set = ladderSets.get(l.from);
+      if (!set) ladderSets.set(l.from, (set = new MeshSet()));
+      const metal = set.get('metal');
+      const light = flatLight();
       const x = l.wallSide === 'x+' ? v.max.x - 0.06 : v.min.x + 0.06;
       const cz = (v.min.z + v.max.z) / 2;
       const top = v.max.y - TUNING.building.ladderTopClearance + 1;
-      const m = this.mat(COLORS.ladder);
       for (const dz of [-0.3, 0.3]) {
-        g.add(
-          boxMesh(
-            {
-              min: { x: x - 0.03, y: v.min.y, z: cz + dz - 0.03 },
-              max: { x: x + 0.03, y: top, z: cz + dz + 0.03 },
-            },
-            m,
-          ),
+        metal.addBox(
+          {
+            min: { x: x - 0.03, y: v.min.y, z: cz + dz - 0.03 },
+            max: { x: x + 0.03, y: top, z: cz + dz + 0.03 },
+          },
+          light,
+          { tile: 0.5, segment: 8 },
         );
       }
       for (let y = v.min.y + 0.3; y < top; y += 0.35) {
-        g.add(
-          boxMesh(
-            {
-              min: { x: x - 0.03, y, z: cz - 0.3 },
-              max: { x: x + 0.03, y: y + 0.04, z: cz + 0.3 },
-            },
-            m,
-          ),
+        metal.addBox(
+          {
+            min: { x: x - 0.03, y, z: cz - 0.3 },
+            max: { x: x + 0.03, y: y + 0.04, z: cz + 0.3 },
+          },
+          light,
+          { tile: 0.5, segment: 8 },
         );
       }
     }
+    for (const [room, set] of ladderSets) set.addTo(this.roomGroups[room]!);
     for (const d of b.doors) {
       const box = d.box;
       const pivot = new THREE.Group();
@@ -415,7 +397,9 @@ export class GameScene {
         panelBox.min.x += 0.04;
         panelBox.max.x -= 0.04;
       }
-      pivot.add(boxMesh(panelBox, this.mat(COLORS.door)));
+      const panel = new LitMeshBuilder();
+      panel.addBox(panelBox, flatLight(), { uv: 'fit', segment: 4 });
+      pivot.add(panel.build(texturedMaterial('door')));
       // Knob.
       const kx = d.along === 'x' ? panelBox.max.x - 0.15 : 0;
       const kz = d.along === 'z' ? panelBox.max.z - 0.15 : 0;
