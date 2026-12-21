@@ -81,3 +81,7 @@ Small choices made by build agents without asking Matt. One line each: date, cho
 - 2026-12-21: Snippers also check closed containers (propane) and, looking down at the floor, mines within 1 m of where you look. A miss sets either off.
 - 2026-12-21: New components spawn: 3 propane tanks, 2 plastic explosives, 2 batteries.
 - 2026-12-21: Opened containers stay open and draw each item at its containerItemSpot, set per furniture kind by a new optional FurnitureDef.itemSpot (drawer tray, TV cabinet floor, safe shelf), so what you see is what you aim at.
+- 2026-12-21: New guns (numbers in content/weapons.ts): submachine gun (7 dmg, 0.09 s, 30 rounds), taser (7 m, stuns 3 s), laser gun (10 dmg + burning 4 s), flamethrower (5 m cone, sets on fire), poison blowgun (poisons down to 10 HP), RPG (rocket at 18 m/s, 3.5 m blast, 60 dmg at the centre, 2 rockets). Any ammo box reloads any gun. 2 of each spawn, 1 RPG.
+- 2026-12-21: One of each gun: picking up a gun you already carry adds its rounds to yours instead. Revolvers stack because they are door-gun parts.
+- 2026-12-21: Rockets are simulated server-side per tick and sent as `projectiles` for rooms in view; blasts only hurt people in the room they land in.
+- 2026-12-21: Number keys 1-9 pick weapons now that there are more guns (the inventory rework will replace this).

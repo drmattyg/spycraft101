@@ -28,7 +28,11 @@ export type Press =
   | 'slot2'
   | 'slot3'
   | 'slot4'
-  | 'slot5';
+  | 'slot5'
+  | 'slot6'
+  | 'slot7'
+  | 'slot8'
+  | 'slot9';
 
 const MOUSE_SENSITIVITY = 0.0025;
 const KEY_TURN_SPEED = 2.5; // rad/s for Q/E-less arrow turning
@@ -91,7 +95,7 @@ export class InputController {
         if (e.code === 'Tab') this.presses.push('craft');
         if (e.code === 'KeyX' || e.code === 'Escape') this.presses.push('cancel');
         if (e.code === 'KeyH') this.presses.push('help');
-        const digit = /^Digit([1-5])$/.exec(e.code);
+        const digit = /^Digit([1-9])$/.exec(e.code);
         if (digit) this.presses.push(`slot${digit[1]}` as Press);
       }
       if (e.code === 'Space' || e.code === 'Tab') e.preventDefault();
