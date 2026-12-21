@@ -56,12 +56,12 @@ export interface Item {
 
 /** How many of each item a match scatters around the building. */
 export const ITEM_SPAWNS: { kind: ItemKind; count: number }[] = [
-  { kind: 'key', count: 5 },
+  { kind: 'key', count: 3 },
   { kind: 'pipe', count: 2 },
-  { kind: 'handgun', count: 2 },
-  { kind: 'revolver', count: 2 },
-  { kind: 'shotgun', count: 1 },
-  { kind: 'ammo', count: 6 },
+  { kind: 'handgun', count: 4 },
+  { kind: 'revolver', count: 3 },
+  { kind: 'shotgun', count: 3 },
+  { kind: 'ammo', count: 10 },
   { kind: 'string', count: 3 },
   { kind: 'springSnap', count: 3 },
   { kind: 'scanner', count: 2 },

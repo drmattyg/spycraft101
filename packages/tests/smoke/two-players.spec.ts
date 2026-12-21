@@ -5,7 +5,7 @@ const SHOTS = 'test-results/screenshots';
 interface DebugState {
   phase: string;
   code: string;
-  self: { pos: { x: number; y: number; z: number } } | null;
+  self: { pos: { x: number; y: number; z: number }; pitch: number } | null;
   server: { pos: { x: number; y: number; z: number } } | null;
   room: number;
   visited: number[];
@@ -75,6 +75,10 @@ test('two players join, move, open a door, and use the map', async ({ browser })
     })
     .toBeGreaterThan(0.5);
   await setPad((p) => (p.axes[1] = 0));
+  // Right stick up looks up.
+  await setPad((p) => (p.axes[3] = -1));
+  await expect.poll(async () => (await state(b)).self!.pitch).toBeGreaterThan(0.3);
+  await setPad((p) => (p.axes[3] = 0));
   await setPad((p) => (p.buttons[9]!.pressed = true));
   await expect(b.locator('#craft')).toBeVisible();
   await setPad((p) => (p.buttons[9]!.pressed = false));

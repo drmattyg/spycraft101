@@ -11,11 +11,14 @@ export class TouchControls {
   buttons = 0;
   /** Yaw change since the last poll, in radians. */
   turn = 0;
+  /** Pitch change since the last poll, in radians. */
+  tilt = 0;
   readonly root: HTMLElement;
   private stickId: number | null = null;
   private stickOrigin = { x: 0, y: 0 };
   private lookId: number | null = null;
   private lookLast = 0;
+  private lookLastY = 0;
   private knob: HTMLElement;
   private base: HTMLElement;
 
@@ -103,6 +106,7 @@ export class TouchControls {
       } else if (this.lookId === null) {
         this.lookId = t.identifier;
         this.lookLast = t.clientX;
+        this.lookLastY = t.clientY;
       }
     }
   }
@@ -123,7 +127,9 @@ export class TouchControls {
         this.moveZ = -dy / STICK_RADIUS;
       } else if (t.identifier === this.lookId) {
         this.turn -= (t.clientX - this.lookLast) * LOOK_SENSITIVITY;
+        this.tilt -= (t.clientY - this.lookLastY) * LOOK_SENSITIVITY;
         this.lookLast = t.clientX;
+        this.lookLastY = t.clientY;
       }
     }
   }
@@ -142,6 +148,13 @@ export class TouchControls {
 
   private setKnob(dx: number, dy: number): void {
     this.knob.style.transform = `translate(${dx}px, ${dy}px)`;
+  }
+
+  /** Tilt accumulated since the last call. */
+  takeTilt(): number {
+    const t = this.tilt;
+    this.tilt = 0;
+    return t;
   }
 
   /** Turn accumulated since the last call. */

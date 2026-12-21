@@ -26,6 +26,50 @@ export function rayHitsCylinder(
   return t >= 0 ? t : null;
 }
 
+/**
+ * Distance along a 3D ray (unit direction) to an upright cylinder at `feet`,
+ * or null if it misses.
+ */
+export function rayHitsCylinder3(
+  origin: Vec3,
+  dir: Vec3,
+  feet: Vec3,
+  radius: number = TUNING.player.radius,
+  height: number = TUNING.player.height,
+): number | null {
+  const ox = origin.x - feet.x;
+  const oz = origin.z - feet.z;
+  const a = dir.x * dir.x + dir.z * dir.z;
+  const c = ox * ox + oz * oz - radius * radius;
+  let t0: number;
+  let t1: number;
+  if (a < 1e-9) {
+    if (c > 0) return null;
+    t0 = 0;
+    t1 = Infinity;
+  } else {
+    const b = ox * dir.x + oz * dir.z;
+    const disc = b * b - a * c;
+    if (disc < 0) return null;
+    const sq = Math.sqrt(disc);
+    t0 = (-b - sq) / a;
+    t1 = (-b + sq) / a;
+  }
+  // Clip to the cylinder's height band.
+  const y0 = feet.y - origin.y;
+  const y1 = y0 + height;
+  if (Math.abs(dir.y) < 1e-9) {
+    if (y0 > 0 || y1 < 0) return null;
+  } else {
+    const ta = y0 / dir.y;
+    const tb = y1 / dir.y;
+    t0 = Math.max(t0, Math.min(ta, tb));
+    t1 = Math.min(t1, Math.max(ta, tb));
+  }
+  t0 = Math.max(t0, 0);
+  return t0 <= t1 ? t0 : null;
+}
+
 /** Linear interpolation of a position history at a (fractional) tick. */
 export function positionAt(
   history: readonly { tick: number; pos: Vec3 }[],

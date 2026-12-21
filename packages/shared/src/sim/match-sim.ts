@@ -16,6 +16,7 @@ import type { AvatarId } from '../content/avatars.ts';
 import { Rng } from '../util/rng.ts';
 import type { Vec3 } from '../util/math.ts';
 import {
+  BUILDING_DEPTH,
   BUILDING_WIDTH,
   buildingCollision,
   doorsOfRoom,
@@ -28,7 +29,7 @@ import {
 } from '../world/building.ts';
 import { pointInAabb, type BoxCollisionWorld } from '../world/collision.ts';
 import { WEAPONS, damageAt, weaponOfItem, type WeaponKind } from '../content/weapons.ts';
-import { positionAt, rayHitsCylinder } from './combat.ts';
+import { positionAt, rayHitsCylinder, rayHitsCylinder3 } from './combat.ts';
 import { RECIPES, missingFor } from '../content/recipes.ts';
 import { TRAPS, trapOfItem, type TrapKind } from '../content/traps.ts';
 import type { TrapState } from '../protocol/messages.ts';
@@ -37,6 +38,7 @@ import { makeItem, placeItems, type FloorItem } from './items.ts';
 import {
   BUTTON,
   forwardOf,
+  lookDir,
   newMover,
   stepMovement,
   type InputCommand,
@@ -175,7 +177,7 @@ export class MatchSim {
     const door = doorsOfRoom(b, roomAt(spawn))[0];
     const c = door
       ? { x: (door.box.min.x + door.box.max.x) / 2, z: (door.box.min.z + door.box.max.z) / 2 }
-      : { x: BUILDING_WIDTH / 2, z: BUILDING_WIDTH / 2 };
+      : { x: BUILDING_WIDTH / 2, z: BUILDING_DEPTH / 2 };
     const yaw = Math.atan2(-(c.x - spawn.x), -(c.z - spawn.z));
     const p: SimPlayer = {
       id,
@@ -287,19 +289,19 @@ export class MatchSim {
     const hits = new Map<SimPlayer, number>();
     for (let i = 0; i < w.pellets; i++) {
       const yaw = p.state.yaw + (this.rng.next() * 2 - 1) * w.spread;
-      const d = forwardOf(yaw);
-      const wall = this.collision.raycast(origin, { x: d.x, y: 0, z: d.z }, w.range);
+      const d = lookDir(yaw, p.state.pitch);
+      const wall = this.collision.raycast(origin, d, w.range);
       let end = wall ? wall.distance : w.range;
       let victim: SimPlayer | null = null;
       for (const { q, pos } of targets) {
-        const t = rayHitsCylinder(origin, d.x, d.z, pos);
+        const t = rayHitsCylinder3(origin, d, pos);
         if (t !== null && t < end) {
           end = t;
           victim = q;
         }
       }
       if (victim) hits.set(victim, (hits.get(victim) ?? 0) + damageAt(w, end));
-      const to = { x: origin.x + d.x * end, y: origin.y, z: origin.z + d.z * end };
+      const to = { x: origin.x + d.x * end, y: origin.y + d.y * end, z: origin.z + d.z * end };
       if (i === 0 || victim) this.showShot(p, kind, origin, to);
     }
     this.noise(p, 'gunshot', shooterRoom, w.noiseRooms);

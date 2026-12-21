@@ -8,8 +8,10 @@ import {
   type Vec3,
 } from '@spycraft/shared';
 
-const N = TUNING.building.gridSize;
-const CELL = 44;
+const NX = TUNING.building.gridX;
+const NZ = TUNING.building.gridZ;
+const LABEL = 18;
+const CELL = 60;
 const GAP = 4;
 const PAD = 22;
 
@@ -21,14 +23,16 @@ export class MapView {
   readonly el: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   readonly visited = new Set<number>();
-  private gridW = N * CELL + (N - 1) * GAP;
+  private gridW = NX * CELL + (NX - 1) * GAP;
+  private gridH = NZ * CELL + (NZ - 1) * GAP;
 
   constructor(private readonly building: Building) {
     const floors = TUNING.building.floors;
     this.el = document.createElement('canvas');
     this.el.id = 'map';
-    this.el.width = PAD + floors * (this.gridW + PAD);
-    this.el.height = this.gridW + PAD * 2 + 18;
+    // Floors stacked like the building: top floor at the top.
+    this.el.width = this.gridW + PAD * 2;
+    this.el.height = PAD + floors * (this.gridH + LABEL + PAD);
     this.el.hidden = true;
     this.ctx = this.el.getContext('2d')!;
   }
@@ -42,8 +46,9 @@ export class MapView {
   }
 
   private cellOrigin(ix: number, iz: number, floor: number): [number, number] {
-    const gx = PAD + floor * (this.gridW + PAD);
-    return [gx + ix * (CELL + GAP), PAD + 18 + iz * (CELL + GAP)];
+    const row = TUNING.building.floors - 1 - floor;
+    const gy = PAD + row * (this.gridH + LABEL + PAD) + LABEL;
+    return [PAD + ix * (CELL + GAP), gy + iz * (CELL + GAP)];
   }
 
   draw(self: Vec3, yaw: number, current: number): void {
@@ -54,15 +59,15 @@ export class MapView {
     c.font = '13px Courier New, monospace';
     c.textBaseline = 'top';
     for (let f = 0; f < TUNING.building.floors; f++) {
-      const [gx] = this.cellOrigin(0, 0, f);
+      const [gx, gy] = this.cellOrigin(0, 0, f);
       c.fillStyle = '#c9a227';
       const label =
         f === TUNING.building.floors - 1 && current === ROOF_INDEX
           ? 'Floor 3 / roof'
           : `Floor ${f + 1}`;
-      c.fillText(label, gx, PAD - 4);
-      for (let iz = 0; iz < N; iz++) {
-        for (let ix = 0; ix < N; ix++) {
+      c.fillText(label, gx, gy - LABEL + 2);
+      for (let iz = 0; iz < NZ; iz++) {
+        for (let ix = 0; ix < NX; ix++) {
           const [x, y] = this.cellOrigin(ix, iz, f);
           const seen = this.visited.has(roomIndex(ix, iz, f));
           c.fillStyle = seen ? '#4b5563' : '#1a1a24';
@@ -99,8 +104,8 @@ export class MapView {
     // You.
     if (current >= 0) {
       const floor = current === ROOF_INDEX ? TUNING.building.floors - 1 : b.rooms[current]!.floor;
-      const ix = Math.min(N - 1, Math.max(0, Math.floor(self.x / ROOM_PITCH)));
-      const iz = Math.min(N - 1, Math.max(0, Math.floor(self.z / ROOM_PITCH)));
+      const ix = Math.min(NX - 1, Math.max(0, Math.floor(self.x / ROOM_PITCH)));
+      const iz = Math.min(NZ - 1, Math.max(0, Math.floor(self.z / ROOM_PITCH)));
       const [x, y] = this.cellOrigin(ix, iz, floor);
       const fx = ((self.x % ROOM_PITCH) / ROOM_PITCH) * CELL;
       const fz = ((self.z % ROOM_PITCH) / ROOM_PITCH) * CELL;

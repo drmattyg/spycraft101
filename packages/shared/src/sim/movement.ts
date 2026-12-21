@@ -12,7 +12,7 @@ export interface InputCommand {
   moveZ: number;
   /** Radians. 0 faces -Z. */
   yaw: number;
-  /** Always 0 for now; reserved for vertical aim. */
+  /** Look up (+) or down (-), radians, clamped to TUNING.player.maxPitch. */
   pitch: number;
   /** Bit flags, see BUTTON. */
   buttons: number;
@@ -32,6 +32,8 @@ export const BUTTON = {
 export interface MoverState {
   pos: Vec3;
   yaw: number;
+  /** Look up (+) or down (-). View and aim only; movement ignores it. */
+  pitch: number;
   /** Vertical speed, m/s. */
   vy: number;
   grounded: boolean;
@@ -44,7 +46,7 @@ export interface MovementEnv {
 }
 
 export function newMover(pos: Vec3, yaw: number): MoverState {
-  return { pos: { ...pos }, yaw, vy: 0, grounded: true };
+  return { pos: { ...pos }, yaw, pitch: 0, vy: 0, grounded: true };
 }
 
 /** Cleans an input from the network so the sim never sees NaN or out-of-range values. */
@@ -54,10 +56,16 @@ export function sanitizeInput(raw: Partial<InputCommand>): InputCommand {
     moveX: clamp(finiteOr(raw.moveX, 0), -1, 1),
     moveZ: clamp(finiteOr(raw.moveZ, 0), -1, 1),
     yaw: wrapAngle(finiteOr(raw.yaw, 0)),
-    pitch: 0,
+    pitch: clamp(finiteOr(raw.pitch, 0), -TUNING.player.maxPitch, TUNING.player.maxPitch),
     buttons: Math.floor(finiteOr(raw.buttons, 0)) & 0xff,
     ...(raw.viewTick !== undefined ? { viewTick: finiteOr(raw.viewTick, 0) } : {}),
   };
+}
+
+/** Unit view direction for a yaw and pitch. */
+export function lookDir(yaw: number, pitch: number): Vec3 {
+  const c = Math.cos(pitch);
+  return { x: -Math.sin(yaw) * c, y: Math.sin(pitch), z: -Math.cos(yaw) * c };
 }
 
 /** Horizontal unit vector the player faces at this yaw. */
@@ -102,5 +110,5 @@ export function stepMovement(state: MoverState, input: InputCommand, env: Moveme
   };
   const r = env.collision.moveAndSlide(state.pos, delta, P.radius, P.height);
   if (r.grounded || r.hitCeiling) vy = 0;
-  return { pos: r.pos, yaw: input.yaw, vy, grounded: r.grounded };
+  return { pos: r.pos, yaw: input.yaw, pitch: input.pitch, vy, grounded: r.grounded };
 }

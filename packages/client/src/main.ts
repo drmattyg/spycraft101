@@ -230,6 +230,7 @@ function startMatch(seed: number, state: MoverState, ackSeq: number): void {
   ui.replaceChildren();
   seq = Math.max(seq, ackSeq);
   input.actions.yaw = state.yaw;
+  input.actions.pitch = 0;
   remote.clear();
   clockOffset = null;
   if (resuming) {
@@ -729,7 +730,7 @@ function frame(now: number): void {
       moveX: stuck ? 0 : a.moveX,
       moveZ: stuck ? 0 : a.moveZ,
       yaw: a.yaw,
-      pitch: 0,
+      pitch: a.pitch,
       buttons: stuck ? a.buttons & ~BUTTON.jump : a.buttons,
       ...(a.buttons & BUTTON.fire ? { viewTick } : {}),
     };
@@ -781,7 +782,7 @@ function frame(now: number): void {
     `HP ${me.hp}${me.snared > 0 ? '  SNARED' : ''}   ${WEAPONS[held].name}${ammo}${input.touch ? '' : '   [1-5/Q switch]'}\n${inventoryLine()}`;
   const label = busy
     ? `${BUSY_TEXT[busy.kind]}… ${Math.round(busy.progress * 100)}%`
-    : promptFor(b, { ...mover, yaw: input.actions.yaw });
+    : promptFor(b, { ...mover, yaw: input.actions.yaw, pitch: input.actions.pitch });
   const shown = input.touch ? touchLabels(label) : label;
   if (prompt.textContent !== shown) prompt.textContent = shown;
   prompt.style.setProperty('--progress', busy ? String(busy.progress) : '0');
@@ -813,6 +814,6 @@ function frame(now: number): void {
   scene?.setVisibleRooms(visibleRooms(b, room));
   scene?.setFloorItems(floorItems);
   scene?.setOthers(others, 1);
-  scene?.render(eye, input.actions.yaw);
+  scene?.render(eye, input.actions.yaw, input.actions.pitch);
   requestAnimationFrame(frame);
 }

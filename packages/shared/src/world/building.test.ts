@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { FURNITURE } from '../content/furniture.ts';
 import { TUNING } from '../content/tuning.ts';
 import {
+  BUILDING_DEPTH,
   BUILDING_WIDTH,
   ROOF_INDEX,
   ROOF_Y,
@@ -24,14 +25,14 @@ describe('generateBuilding', () => {
   it('connects every room and the roof, for many seeds', () => {
     for (const seed of SEEDS) {
       const b = generateBuilding(seed);
-      expect(b.rooms).toHaveLength(27);
+      expect(b.rooms).toHaveLength(9);
       const seen = reachableRooms(b, roomIndex(0, 0, 0));
-      expect(seen.size, `seed ${seed}`).toBe(28);
+      expect(seen.size, `seed ${seed}`).toBe(10);
       expect(seen.has(ROOF_INDEX)).toBe(true);
     }
   });
 
-  it('has 3 or 4 ladders per floor boundary and one to the roof', () => {
+  it('has the tuned number of ladders per floor boundary and one to the roof', () => {
     for (const seed of SEEDS) {
       const b = generateBuilding(seed);
       for (let f = 0; f < B.floors - 1; f++) {
@@ -81,7 +82,7 @@ describe('generateBuilding', () => {
   it('places spawns in opposite ground-floor corner rooms', () => {
     const b = generateBuilding(99);
     expect(roomAt(b.spawns[0]!)).toBe(roomIndex(0, 0, 0));
-    expect(roomAt(b.spawns[1]!)).toBe(roomIndex(2, 2, 0));
+    expect(roomAt(b.spawns[1]!)).toBe(roomIndex(2, 0, 0));
   });
 });
 
@@ -96,7 +97,7 @@ describe('roomAt', () => {
       };
       expect(roomAt(c)).toBe(r.index);
     }
-    expect(roomAt({ x: BUILDING_WIDTH / 2, y: ROOF_Y, z: BUILDING_WIDTH / 2 })).toBe(ROOF_INDEX);
+    expect(roomAt({ x: BUILDING_WIDTH / 2, y: ROOF_Y, z: BUILDING_DEPTH / 2 })).toBe(ROOF_INDEX);
     expect(roomAt({ x: -1, y: 0, z: 1 })).toBe(-1);
   });
 });

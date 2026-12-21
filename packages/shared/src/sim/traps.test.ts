@@ -259,8 +259,22 @@ describe('hidden traps and the scanner', () => {
   it('finds nothing in a room without traps', () => {
     const { s } = setup();
     give(s, 'b', 'scanner');
-    put(s, 'b', centre(s.building.rooms[roomIndex(2, 2, 2)]!.bounds));
+    put(s, 'b', centre(s.building.rooms[roomIndex(2, 0, 2)]!.bounds));
     s.useScanner('b');
     expect(s.snapshotFor('b')!.traps).toEqual([]);
+  });
+});
+
+describe('looking down', () => {
+  it('picks the rug you look down at from a step away', () => {
+    const { s, rug } = setup();
+    give(s, 'a', 'snapTrap');
+    const c = centre(rug.box);
+    // 1.5 m from the rug centre, looking at it on the floor.
+    put(s, 'a', { x: c.x + 1.5, y: c.y, z: c.z }, c);
+    const p = s.players.get('a')!;
+    p.state = { ...p.state, pitch: -Math.atan(TUNING.player.eyeHeight / 1.5) };
+    s.placeTrap('a', trapItemId(s, 'a'));
+    expect(p.busy?.kind).toBe('arm');
   });
 });

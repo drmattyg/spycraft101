@@ -529,7 +529,7 @@ export class GameScene {
     }
   }
 
-  render(eye: Vec3, yaw: number): void {
+  render(eye: Vec3, yaw: number, pitch = 0): void {
     const now = performance.now();
     if (this.rotor) this.rotor.rotation.y = now / 60;
     this.tracers = this.tracers.filter((t) => {
@@ -542,7 +542,7 @@ export class GameScene {
     this.viewModel.position.set(0, this.recoil * 0.03, this.recoil * 0.08);
     this.viewModel.rotation.x = this.recoil * 0.25;
     this.camera.position.set(eye.x, eye.y + TUNING.player.eyeHeight, eye.z);
-    this.camera.rotation.set(0, yaw, 0, 'YXZ');
+    this.camera.rotation.set(pitch, yaw, 0, 'YXZ');
     this.renderer.render(this.scene, this.camera);
   }
 

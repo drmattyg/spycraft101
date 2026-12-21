@@ -66,7 +66,7 @@ describe('visibility filter', () => {
     const s = sim();
     for (const d of s.building.doors) s.setDoorOpen(d, true);
     inRoom(s, 'a', roomIndex(0, 0, 0));
-    inRoom(s, 'b', roomIndex(2, 2, 0));
+    inRoom(s, 'b', roomIndex(2, 0, 0));
     expect(s.snapshotFor('a')!.others).toEqual([]);
   });
 
@@ -152,7 +152,7 @@ describe('items', () => {
 
   it('moving away interrupts a search', () => {
     const s = sim();
-    const f = s.building.furniture.find((x) => x.kind === 'drawers')!;
+    const f = s.building.furniture.find((x) => x.kind === 'drawers' || x.kind === 'tv')!;
     const c = {
       x: (f.box.min.x + f.box.max.x) / 2,
       y: f.box.min.y,
