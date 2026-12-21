@@ -1,3 +1,5 @@
+import { Music } from './music.ts';
+
 /**
  * Synthesized placeholder sounds (Web Audio). No asset files; each sound is a
  * short noise burst or tone. Real sound design comes after M1.
@@ -18,7 +20,12 @@ export type Sfx =
   | 'pickup'
   | 'died'
   | 'win'
-  | 'lose';
+  | 'lose'
+  | 'footstep'
+  | 'door'
+  | 'drawer'
+  | 'thud'
+  | 'explosion';
 
 export class SoundBoard {
   private ctx: AudioContext | null = null;
@@ -49,6 +56,20 @@ export class SoundBoard {
       x = (x * 1103515245 + 12345) & 0x7fffffff;
       data[i] = (x / 0x7fffffff) * 2 - 1;
     }
+    this.music = new Music(this.ctx, this.master, this.noiseBuf);
+    if (this.musicOn) this.music.start();
+  }
+
+  /** Starts the background music once audio is unlocked, unless turned off. */
+  music: Music | null = null;
+  musicOn = localStorage.getItem('spycraft.music') !== 'off';
+
+  toggleMusic(): boolean {
+    this.musicOn = !this.musicOn;
+    localStorage.setItem('spycraft.music', this.musicOn ? 'on' : 'off');
+    if (this.musicOn) this.music?.start();
+    else this.music?.stop();
+    return this.musicOn;
   }
 
   /** Plays a sound at a loudness from 0 to 1 (distance falloff is the caller's). */
@@ -57,12 +78,36 @@ export class SoundBoard {
     if (!ctx || !this.master || this.muted || volume <= 0.01) return;
     const t = ctx.currentTime;
     switch (s) {
+      // Guns: a sharp crack, a low body thump, and a short room tail.
       case 'handgun':
-        return this.noise(t, 0.18, volume, 2400, 0.6);
+        this.tone(t, 160, 50, 0.12, volume * 0.8, 'sine');
+        this.noise(t + 0.02, 0.35, volume * 0.25, 900, 0.8);
+        return this.noise(t, 0.16, volume, 4000, 0.7);
       case 'revolver':
-        return this.noise(t, 0.28, volume, 1600, 0.8);
+        this.tone(t, 130, 40, 0.2, volume, 'sine');
+        this.noise(t + 0.03, 0.6, volume * 0.35, 700, 0.8);
+        return this.noise(t, 0.26, volume, 3000, 0.8);
       case 'shotgun':
-        return this.noise(t, 0.45, volume, 900, 1);
+        this.tone(t, 100, 35, 0.3, volume, 'sine');
+        this.noise(t + 0.04, 0.8, volume * 0.4, 600, 0.9);
+        this.noise(t, 0.45, volume, 1800, 1);
+        // Pump: two clacks.
+        this.noise(t + 0.45, 0.05, volume * 0.35, 3500, 0.2);
+        return this.noise(t + 0.6, 0.05, volume * 0.35, 3000, 0.2);
+      case 'footstep':
+        return this.noise(t, 0.06, volume * 0.18, 500 + Math.random() * 200, 0.5);
+      case 'door':
+        this.tone(t, 300, 520, 0.35, volume * 0.08, 'sawtooth');
+        return this.noise(t + 0.3, 0.08, volume * 0.4, 900, 0.5);
+      case 'drawer':
+        return this.noise(t, 0.3, volume * 0.25, 1200, 0.2);
+      case 'thud':
+        this.tone(t, 90, 40, 0.3, volume * 0.8, 'sine');
+        return this.noise(t, 0.2, volume * 0.5, 500, 0.6);
+      case 'explosion':
+        this.tone(t, 70, 25, 1.2, volume, 'sine');
+        this.noise(t, 1.6, volume, 1500, 1);
+        return this.noise(t + 0.05, 0.3, volume * 0.6, 5000, 0.9);
       case 'swing':
         return this.noise(t, 0.12, volume * 0.3, 3000, 0.3);
       case 'click':

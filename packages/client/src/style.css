@@ -184,7 +184,19 @@ input {
   inset: 0;
   pointer-events: none;
   opacity: 0;
-  transition: opacity 0.35s ease-out;
+  transition: opacity 0.6s ease-out;
+}
+#hurt {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(
+    ellipse at center,
+    rgba(120, 0, 0, 0) 45%,
+    rgba(150, 0, 0, 0.75) 100%
+  );
+  transition: opacity 0.4s;
 }
 #death {
   position: fixed;
@@ -388,4 +400,15 @@ body.touch .panel button {
   transform: translate(-50%, -50%);
   pointer-events: none;
   z-index: 4;
+}
+
+#music {
+  position: fixed;
+  left: 10px;
+  bottom: 40px;
+  width: 34px;
+  height: 34px;
+  font-size: 18px;
+  opacity: 0.7;
+  z-index: 5;
 }

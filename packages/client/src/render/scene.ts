@@ -5,6 +5,7 @@ import { buildFurniture, FURNITURE_ANIM, fillTray, type FurnitureView } from './
 import { itemModel } from './models.ts';
 import { buildRoomShells, flatLight, MeshSet, roomLight, texturedMaterial } from './rooms.ts';
 import { StaticTexture } from './textures.ts';
+import { Effects } from './effects.ts';
 import { buildViewModel, FIST_Z, muzzleFlash, type ViewModel } from './viewmodels.ts';
 import {
   type AvatarId,
@@ -41,7 +42,7 @@ function boxMesh(b: Aabb, material: THREE.Material): THREE.Mesh {
 /** First-person weapon animation tuning. */
 const VIEW = {
   fov: 60,
-  flashMs: 70,
+  flashMs: 80,
   /** Fraction of recoil left after one 60 Hz frame. */
   recoilDecay: 0.82,
   kick: 0.07,
@@ -51,6 +52,9 @@ const VIEW = {
   /** Bob phase per metre walked. */
   bobStride: 2.6,
 };
+
+/** Your own view when killed: drops to the floor and rolls onto its side. */
+const DEATH_CAM = { fall: 0.6, floorEye: 0.25, roll: 1.25, pitch: 0.25 };
 
 interface ContainerAnim {
   view: FurnitureView;
@@ -81,6 +85,10 @@ export class GameScene {
   private searching: number | null = null;
   private tvStatic = new StaticTexture();
   private lastRender = performance.now();
+  private effects = new Effects();
+  /** Seconds-ish progress of your own death fall, 0..1. */
+  private selfDead = 0;
+  private selfIsDead = false;
   private bagMeshes = new Map<number, THREE.Mesh>();
   private trapViews = new Map<number, THREE.Group>();
   private rotor: THREE.Mesh | null = null;
@@ -123,6 +131,7 @@ export class GameScene {
     sun.position.set(3, 8, 5);
     this.scene.add(sun);
     this.scene.add(this.camera);
+    this.scene.add(this.effects.group);
   }
 
   /** Drops everything from the last match, for a rematch on a new building. */
@@ -137,6 +146,7 @@ export class GameScene {
     this.furniture.clear();
     this.searching = null;
     this.tracers = [];
+    this.effects.clear();
     this.setupScene();
   }
 
@@ -193,6 +203,10 @@ export class GameScene {
       vm.root.rotation.x = r * VIEW.kickTilt;
     }
     this.flash.visible = now < this.flashUntil;
+    if (this.flash.visible) {
+      const t = 1 - (this.flashUntil - now) / VIEW.flashMs;
+      this.flash.scale.setScalar(0.8 + t * 0.7);
+    }
   }
 
   addTracer(from: Vec3, to: Vec3, color = 0xfff2a0): void {
@@ -203,6 +217,20 @@ export class GameScene {
     const line = new THREE.Line(geo, new THREE.LineBasicMaterial({ color }));
     this.scene.add(line);
     this.tracers.push({ line, until: performance.now() + 90 });
+  }
+
+  /** Visible gunfire: a muzzle blast (for other players' guns) and sparks where it hit. */
+  shotFx(from: Vec3, to: Vec3, mine: boolean): void {
+    const a = new THREE.Vector3(from.x, from.y, from.z);
+    const b = new THREE.Vector3(to.x, to.y, to.z);
+    if (!mine) this.effects.muzzleBlast(a, b);
+    this.effects.impact(b);
+  }
+
+  /** You died: the view drops to the floor and tips over. */
+  setSelfDead(dead: boolean): void {
+    this.selfIsDead = dead;
+    if (!dead) this.selfDead = 0;
   }
 
   /** Traps you know about: yours, or ones your scanner revealed (theirs in red). */
@@ -273,6 +301,7 @@ export class GameScene {
       m.position.set(b.pos.x, b.pos.y, b.pos.z);
       this.scene.add(m);
       this.bagMeshes.set(b.id, m);
+      this.effects.bloodPool(`bag${b.id}`, new THREE.Vector3(b.pos.x, b.pos.y, b.pos.z));
     }
     for (const [id, m] of this.bagMeshes) {
       if (!seen.has(id)) {
@@ -564,7 +593,13 @@ export class GameScene {
       }
       const dt = Math.min(0.1, (now - o.last) / 1000);
       o.last = now;
-      o.rig.update(dt, new THREE.Vector3(e.pos.x, e.pos.y, e.pos.z), e.yaw, e.dead, e.weapon);
+      const p = new THREE.Vector3(e.pos.x, e.pos.y, e.pos.z);
+      o.rig.update(dt, p, e.yaw, e.dead, e.weapon);
+      if (e.dead) {
+        // Under the chest of a spy who fell backwards.
+        const back = new THREE.Vector3(Math.sin(e.yaw), 0, Math.cos(e.yaw)).multiplyScalar(0.9);
+        this.effects.bloodPool(`dead${e.id}:${Math.round(p.x)},${Math.round(p.z)}`, p.add(back));
+      }
     }
     for (const [id, o] of this.others) {
       if (!seen.has(id)) {
@@ -588,8 +623,18 @@ export class GameScene {
       return false;
     });
     this.animateViewModel(now, dt, eye);
-    this.camera.position.set(eye.x, eye.y + TUNING.player.eyeHeight, eye.z);
-    this.camera.rotation.set(pitch, yaw, 0, 'YXZ');
+    if (this.selfIsDead) this.selfDead = Math.min(1, this.selfDead + dt / DEATH_CAM.fall);
+    const fall = this.selfDead * this.selfDead;
+    const eyeY = TUNING.player.eyeHeight * (1 - fall) + DEATH_CAM.floorEye * fall;
+    this.camera.position.set(eye.x, eye.y + eyeY, eye.z);
+    this.camera.rotation.set(
+      pitch * (1 - fall) + DEATH_CAM.pitch * fall,
+      yaw,
+      DEATH_CAM.roll * fall,
+      'YXZ',
+    );
+    this.viewModel.visible = !this.selfIsDead;
+    this.effects.update(now, this.camera);
     this.renderer.clear();
     this.renderer.render(this.scene, this.camera);
     // Held weapon on top, so it never clips into walls.

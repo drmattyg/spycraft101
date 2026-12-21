@@ -298,6 +298,7 @@ function onSnapshot(s: SnapshotMsg): void {
   for (const d of s.doors) {
     const old = doorStates[d.id];
     if (old && old.open === d.open && old.locked === d.locked && old.broken === d.broken) continue;
+    if (old && old.open !== d.open && !d.broken) sfx.play('door', 0.8);
     doorStates[d.id] = d;
     setDoorSolid(collision, building.doors[d.id]!, d.open || d.broken);
     scene?.setDoor(d.id, d);
@@ -313,6 +314,7 @@ function onSnapshot(s: SnapshotMsg): void {
       { bags },
     );
     scene?.setSearching(t?.kind === 'furniture' ? t.furniture.id : null);
+    if (t?.kind === 'furniture') sfx.play('drawer');
   } else if (!s.busy) scene?.setSearching(null);
   busy = s.busy;
   if (busy?.pick) {
@@ -418,6 +420,12 @@ deathPanel.id = 'death';
 deathPanel.hidden = true;
 document.body.append(deathPanel);
 
+/** Red view when hurt: a flash per hit, and red edges that stay while health is low. */
+const HURT = { centre: 0.35, edge: 0.85, lowHp: 40, lowHpOpacity: 0.8 };
+const hurtVignette = document.createElement('div');
+hurtVignette.id = 'hurt';
+document.body.append(hurtVignette);
+
 function flashScreen(color: string): void {
   flash.style.background = color;
   flash.style.opacity = '1';
@@ -478,10 +486,13 @@ function onEvent(e: GameEvent, sawShot = false): void {
       return;
     case 'shot':
       scene?.addTracer(e.from, e.to);
+      scene?.shotFx(e.from, e.to, e.by === debug.playerId);
       if (e.by !== debug.playerId) sfx.play(WEAPON_SFX[e.weapon]);
       return;
     case 'hurt':
-      flashScreen('rgba(200,0,0,0.45)');
+      flashScreen(
+        `radial-gradient(ellipse at center, rgba(200,0,0,${HURT.centre}) 30%, rgba(170,0,0,${HURT.edge}) 100%)`,
+      );
       sfx.play('hurt');
       return;
     case 'hitConfirm':
@@ -494,6 +505,7 @@ function onEvent(e: GameEvent, sawShot = false): void {
       say(e.by ? 'You were killed. Your things are in a bag where you fell.' : 'You died.');
       return;
     case 'killed':
+      sfx.play('thud');
       say('Kill! Their things dropped in a bag.');
       return;
     case 'respawned':
@@ -501,6 +513,47 @@ function onEvent(e: GameEvent, sawShot = false): void {
       return;
   }
 }
+
+/** Footsteps: yours every stride, and the opponent's when you can see them move. */
+const STRIDE = 1.7;
+let stepAcc = 0;
+let lastStep: Vec3 | null = null;
+const otherSteps = new Map<string, { at: Vec3; acc: number }>();
+function stepSounds(eye: Vec3, grounded: boolean, renderTime: number): void {
+  if (lastStep && grounded) {
+    stepAcc += Math.hypot(eye.x - lastStep.x, eye.z - lastStep.z);
+    if (stepAcc > STRIDE && stepAcc < STRIDE * 4) sfx.play('footstep', 0.8);
+    if (stepAcc > STRIDE) stepAcc = 0;
+  }
+  lastStep = { ...eye };
+  for (const [id, r] of remote) {
+    const p = r.buf.sample(renderTime)?.pos;
+    if (!p || r.dead) continue;
+    const o = otherSteps.get(id) ?? { at: p, acc: 0 };
+    o.acc += Math.hypot(p.x - o.at.x, p.z - o.at.z);
+    o.at = p;
+    if (o.acc > STRIDE) {
+      if (o.acc < STRIDE * 4) {
+        const d = Math.hypot(p.x - eye.x, p.y - eye.y, p.z - eye.z);
+        sfx.play('footstep', Math.max(0, 1 - d / 14));
+      }
+      o.acc = 0;
+    }
+    otherSteps.set(id, o);
+  }
+}
+
+/** Music on/off, bottom-right corner. */
+const musicButton = Object.assign(document.createElement('button'), {
+  id: 'music',
+  title: 'Music on/off',
+  textContent: sfx.musicOn ? '♪' : '♪̸',
+});
+musicButton.addEventListener('click', (ev) => {
+  ev.stopPropagation();
+  musicButton.textContent = sfx.toggleMusic() ? '♪' : '♪̸';
+});
+document.body.append(musicButton);
 
 /** Weapons you can switch to: fists, then carried weapons in pickup order. */
 function weaponSlots(): (Item | null)[] {
@@ -838,6 +891,7 @@ function frame(now: number): void {
     y: mover.pos.y + correction.y,
     z: mover.pos.z + correction.z,
   };
+  stepSounds(eye, mover.grounded && !me.dead, renderTime);
   const touched = !!input.touch && (input.actions.moveX !== 0 || input.actions.moveZ !== 0);
   if (hint && (input.pointerLocked || input.gamepad || touched || !helpPanel.hidden)) {
     hint.remove();
@@ -899,6 +953,10 @@ function frame(now: number): void {
   scene?.setViewModel(heldKind());
   crosshair.hidden = debug.phase !== 'playing';
   if (input.touch) input.touch.root.hidden = debug.phase !== 'playing';
+  scene?.setSelfDead(me.dead);
+  hurtVignette.style.opacity = me.dead
+    ? '1'
+    : String(Math.max(0, 1 - me.hp / HURT.lowHp) * HURT.lowHpOpacity);
   deathPanel.hidden = !me.dead;
   if (me.dead) deathPanel.textContent = `You are dead. Respawning in ${Math.ceil(me.respawnIn)}…`;
   scene?.setVisibleRooms(visibleRooms(b, room));
