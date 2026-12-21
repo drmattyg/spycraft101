@@ -191,6 +191,29 @@ export class Bot {
     await this.walkTo(c.x - inward.x * 1.5, c.z - inward.z * 1.5, 0.3);
   }
 
+  /**
+   * Plays the lockpick minigame perfectly: for each ring, waits until its notch
+   * reaches the pin by our own clock and presses then, as the browser client does.
+   */
+  async pickLock(timeoutMs = 15_000): Promise<void> {
+    const first = await this.waitFor('snapshot', (s) => !!s.busy?.pick, timeoutMs);
+    const start = Date.now() - first.busy!.pick!.elapsed * 1000;
+    const rings = first.busy!.pick!.rings;
+    let t = first.busy!.pick!.elapsed;
+    for (let i = 0; i < rings.length; i++) {
+      const r = rings[i]!;
+      // Next time phase + speed * t is a whole number of turns, a little in the future.
+      const a = -r.phase / r.speed;
+      const period = (Math.PI * 2) / Math.abs(r.speed);
+      const from = Math.max(t, (Date.now() - start) / 1000) + 0.1;
+      t = a + Math.ceil((from - a) / period) * period;
+      await new Promise((res) => setTimeout(res, Math.max(0, start + t * 1000 - Date.now())));
+      this.send({ t: 'action', kind: 'pickPress', time: t });
+      if (i < rings.length - 1)
+        await this.waitFor('snapshot', (s) => (s.busy?.pick?.done ?? 0) > i, timeoutMs);
+    }
+  }
+
   get lastSeq(): number {
     return this.seq;
   }

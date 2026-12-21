@@ -121,7 +121,9 @@ describe('items', () => {
 
   it('searching a container takes a second and reveals its contents to the searcher only', () => {
     const s = sim();
-    const [fid, items] = [...s.containers][0]!;
+    const [fid, items] = [...s.containers].find(
+      ([id]) => s.building.furniture[id]!.kind !== 'painting',
+    )!;
     const f = s.building.furniture[fid]!;
     const c = {
       x: (f.box.min.x + f.box.max.x) / 2,
@@ -142,8 +144,8 @@ describe('items', () => {
       c,
     );
     s.use('a');
-    expect(s.players.get('a')!.busy?.kind).toMatch(/search|safe/);
-    runSeconds(s, f.kind === 'painting' ? TUNING.items.safeTime : TUNING.items.searchTime);
+    expect(s.players.get('a')!.busy?.kind).toBe('search');
+    runSeconds(s, TUNING.items.searchTime);
     const snap = s.snapshotFor('a')!;
     expect(snap.inventory.map((i) => i.id)).toEqual(items.map((i) => i.id));
     expect(snap.events.some((e) => e.t === 'searched')).toBe(true);

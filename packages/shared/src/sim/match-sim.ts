@@ -14,7 +14,7 @@ import type {
 } from '../protocol/messages.ts';
 import type { AvatarId } from '../content/avatars.ts';
 import { Rng } from '../util/rng.ts';
-import type { Vec3 } from '../util/math.ts';
+import { wrapAngle, type Vec3 } from '../util/math.ts';
 import {
   BUILDING_DEPTH,
   BUILDING_WIDTH,
@@ -54,6 +54,8 @@ interface Busy {
   door?: DoorInfo;
   furniture?: FurnitureInfo;
   bagId?: number;
+  /** Picking a lock: one ring per step, all spinning; set each when its notch is at the pin. */
+  pick?: { rings: PickRing[]; done: number; lastT: number };
   /** Arming a trap: the trap item and where it goes. */
   arm?: {
     itemId: number;
@@ -123,6 +125,19 @@ interface DoorRuntime {
   open: boolean;
   locked: boolean;
   broken: boolean;
+  /** How hard the lock is to pick (rings = level + extraRings). */
+  lockLevel: number;
+}
+
+/** A lockpick ring: notch angle at t = phase + speed * t; it lines up with the pin at angle 0. */
+export interface PickRing {
+  phase: number;
+  speed: number;
+}
+
+/** Notch angle of a ring at a time since picking started, wrapped to [-PI, PI). */
+export function ringAngle(r: PickRing, t: number): number {
+  return wrapAngle(r.phase + r.speed * t);
 }
 
 /**
@@ -163,11 +178,15 @@ export class MatchSim {
     this.floorItems = layout.floor;
     this.nextItemId = layout.nextItemId;
     this.rng = new Rng(itemSeed ^ 0x5bd1e995);
-    this.doors = this.building.doors.map((d) => ({
-      open: false,
-      locked: layout.lockedDoors.includes(d.id),
-      broken: false,
-    }));
+    this.doors = this.building.doors.map((d) => {
+      const locked = layout.lockedDoors.includes(d.id);
+      return {
+        open: false,
+        locked,
+        broken: false,
+        lockLevel: locked ? 1 + this.rng.int(TUNING.items.maxLockLevel) : 0,
+      };
+    });
   }
 
   addPlayer(id: string, avatar: AvatarId): SimPlayer {
@@ -436,7 +455,10 @@ export class MatchSim {
     if (t.kind === 'door') {
       const s = this.doors[t.door.id]!;
       if (s.broken) return this.tell(p, 'The door is smashed. It will not close.');
-      if (s.locked) return this.startBusy(p, 'kick', TUNING.items.kickTime, { door: t.door });
+      if (s.locked) {
+        if (this.lockpickOf(p)) return this.startPick(p, s.lockLevel, { door: t.door });
+        return this.startBusy(p, 'kick', TUNING.items.kickTime, { door: t.door });
+      }
       if (s.open && this.someoneInDoorway(t.door)) return;
       this.setDoorOpen(t.door, !s.open);
       if (!s.open) return;
@@ -445,8 +467,12 @@ export class MatchSim {
     }
     if (t.kind === 'furniture') {
       const safe = FURNITURE[t.furniture.kind].container === 'safe';
-      const time = safe ? TUNING.items.safeTime : TUNING.items.searchTime;
-      return this.startBusy(p, safe ? 'safe' : 'search', time, { furniture: t.furniture });
+      if (safe) {
+        if (!this.lockpickOf(p))
+          return this.tell(p, 'The wall safe is locked. You need a lockpick.');
+        return this.startPick(p, TUNING.items.safeLockLevel, { furniture: t.furniture });
+      }
+      return this.startBusy(p, 'search', TUNING.items.searchTime, { furniture: t.furniture });
     }
     if (t.kind === 'bag') {
       return this.startBusy(p, 'search', TUNING.items.searchTime, { bagId: t.bagId });
@@ -459,18 +485,23 @@ export class MatchSim {
     this.tell(p, `Picked up: ${ITEMS[taken!.item.kind].name}.`);
   }
 
-  /** F: lock or unlock the door you face with a key. */
+  /** F: lock or unlock the door you face with a key. With no key, kick a locked door. */
   useKey(id: string): void {
     const p = this.players.get(id);
     if (!p || p.busy || p.dead) return;
     const key = p.inventory.find((i) => i.kind === 'key');
-    if (!key) return this.tell(p, 'You have no key.');
     const t = findTarget(this.building, p.state, [], { doorsOnly: true });
+    if (!key) {
+      if (t?.kind === 'door' && this.doors[t.door.id]!.locked && !this.doors[t.door.id]!.broken)
+        return this.startBusy(p, 'kick', TUNING.items.kickTime, { door: t.door });
+      return this.tell(p, 'You have no key.');
+    }
     if (t?.kind !== 'door') return;
     const s = this.doors[t.door.id]!;
     if (s.broken) return this.tell(p, 'The lock is smashed.');
     if (s.open) return this.tell(p, 'Close the door first.');
     s.locked = !s.locked;
+    if (s.locked) s.lockLevel = TUNING.items.keyLockLevel;
     key.uses = (key.uses ?? 1) - 1;
     const left =
       key.uses > 0
@@ -484,7 +515,13 @@ export class MatchSim {
     p: SimPlayer,
     kind: BusyKind,
     seconds: number,
-    target: { door?: DoorInfo; furniture?: FurnitureInfo; bagId?: number; arm?: Busy['arm'] },
+    target: {
+      door?: DoorInfo;
+      furniture?: FurnitureInfo;
+      bagId?: number;
+      arm?: Busy['arm'];
+      pick?: Busy['pick'];
+    },
   ): void {
     const ticks = Math.max(1, Math.round(seconds * TUNING.net.tickHz));
     p.busy = {
@@ -494,6 +531,75 @@ export class MatchSim {
       startPos: { ...p.state.pos },
       ...target,
     };
+  }
+
+  /** Stop what you are doing (picking a lock, searching, arming). */
+  cancelBusy(id: string): void {
+    const p = this.players.get(id);
+    if (p?.busy) {
+      p.busy = null;
+      this.tell(p, 'Stopped.');
+    }
+  }
+
+  // ---- Lockpicking ----
+
+  private lockpickOf(p: SimPlayer): Item | undefined {
+    return p.inventory.find((i) => i.kind === 'lockpick');
+  }
+
+  private startPick(
+    p: SimPlayer,
+    level: number,
+    target: { door?: DoorInfo; furniture?: FurnitureInfo },
+  ): void {
+    const L = TUNING.lockpick;
+    const rings: PickRing[] = [];
+    for (let i = 0; i < Math.max(1, level) + L.extraRings; i++) {
+      const speed = L.minSpeed + this.rng.next() * (L.maxSpeed - L.minSpeed);
+      rings.push({
+        phase: (this.rng.next() * 2 - 1) * Math.PI,
+        speed: this.rng.chance(0.5) ? speed : -speed,
+      });
+    }
+    this.startBusy(p, 'pick', L.timeLimit, { ...target, pick: { rings, done: 0, lastT: 0 } });
+  }
+
+  /**
+   * You pressed to set the current ring, at `t` seconds into picking by your clock.
+   * The press counts if the ring's notch was at the pin then. A miss resets every ring.
+   */
+  pickPress(id: string, t: number): void {
+    const p = this.players.get(id);
+    const b = p?.busy;
+    const pick = b?.pick;
+    if (!p || !b || !pick) return;
+    const elapsed = (this.tick - b.startTick) / TUNING.net.tickHz;
+    if (!(t >= pick.lastT) || t > elapsed + TUNING.lockpick.pressSlack) return;
+    pick.lastT = t;
+    const ring = pick.rings[pick.done]!;
+    if (Math.abs(ringAngle(ring, t)) <= TUNING.lockpick.notchWidth / 2) {
+      pick.done++;
+    } else {
+      pick.done = 0;
+      return this.tell(p, 'The pick slips. Start again from the first ring.');
+    }
+    if (pick.done < pick.rings.length) return;
+    p.busy = null;
+    const lp = this.lockpickOf(p);
+    if (lp) {
+      lp.uses = (lp.uses ?? 1) - 1;
+      if (lp.uses <= 0) {
+        p.inventory = p.inventory.filter((i) => i !== lp);
+        this.tell(p, 'The lockpick bent out of shape.');
+      }
+    }
+    if (b.door) {
+      const s = this.doors[b.door.id]!;
+      s.locked = false;
+      this.tell(p, 'Click. The lock gives.');
+    }
+    if (b.furniture) this.finishSearch(p, b.furniture);
   }
 
   // ---- Tick ----
@@ -517,6 +623,10 @@ export class MatchSim {
       }
       if (this.tick < b.endTick) continue;
       p.busy = null;
+      if (b.pick) {
+        this.tell(p, 'You give up on the lock.');
+        continue;
+      }
       if (b.door) this.finishKick(p, b.door);
       if (b.furniture) this.finishSearch(p, b.furniture);
       if (b.bagId !== undefined) this.finishBag(p, b.bagId);
@@ -880,6 +990,15 @@ export class MatchSim {
       ? {
           kind: p.busy.kind,
           progress: (this.tick - p.busy.startTick) / (p.busy.endTick - p.busy.startTick),
+          ...(p.busy.pick
+            ? {
+                pick: {
+                  rings: p.busy.pick.rings,
+                  done: p.busy.pick.done,
+                  elapsed: (this.tick - p.busy.startTick) / TUNING.net.tickHz,
+                },
+              }
+            : {}),
         }
       : null;
     const events = p.events;
