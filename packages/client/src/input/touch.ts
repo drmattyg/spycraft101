@@ -45,6 +45,7 @@ export class TouchControls {
       this.tap('WPN', 'nextWeapon'),
       this.tap('TRAP', 'placeTrap'),
       this.tap('SCAN', 'scanner'),
+      this.tap('SNIP', 'disarm'),
       this.tap('CRAFT', 'craft'),
       this.tap('MAP', 'map'),
       this.tap('✕', 'cancel'),

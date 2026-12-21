@@ -273,7 +273,7 @@ function startMatch(seed: number, state: MoverState, ackSeq: number): void {
     className: 'hint',
     textContent: input.touch
       ? 'Left thumb: move. Drag on the right: turn. Tap ? for all controls.'
-      : 'Click to look around (or use a controller). Click to fire. WASD move, Space jump, E use/search, F lock with a key, 1-5 weapons, M map, Tab crafting, T place trap, G scanner. H for all controls.',
+      : 'Click to look around (or use a controller). Click to fire. WASD move, Space jump, E use/search, F lock with a key, 1-5 weapons, M map, Tab crafting, T place trap, G scanner, R disarm. H for all controls.',
   });
   document.body.append(hint);
   lastFrame = performance.now();
@@ -544,6 +544,11 @@ function promptFor(b: Building, mover: MoverState): string {
   if (place) return place;
   const t = findTarget(b, mover, floorItems, { bags });
   const hasKey = inventory.some((i) => i.kind === 'key');
+  const snips = inventory.some((i) => i.kind === 'snippers');
+  if (snips && (!t || mover.pitch <= -TUNING.player.lookDownPitch)) {
+    const rug = findFurniture(b, mover, ['rug']);
+    if (rug) return '[R] check under the rug for a trap';
+  }
   if (!t) return '';
   if (t.kind === 'bag') return '[E] search the dropped bag';
   if (t.kind === 'floorItem') {
@@ -564,14 +569,15 @@ function promptFor(b: Building, mover: MoverState): string {
   const d = doorStates[t.door.id];
   if (d?.broken) return 'Smashed door';
   const key = hasKey && !d?.open ? `  [F] ${d?.locked ? 'unlock' : 'lock'} with key` : '';
+  const snip = snips && !d?.open ? '  [R] disarm' : '';
   if (d?.locked) {
     const pick = inventory.some((i) => i.kind === 'lockpick');
-    if (pick) return `[E] pick the lock (quiet)${hasKey ? key : '  [F] kick it (loud)'}`;
-    return `[E] kick the locked door (loud)${key}`;
+    if (pick) return `[E] pick the lock (quiet)${hasKey ? key : '  [F] kick it (loud)'}${snip}`;
+    return `[E] kick the locked door (loud)${key}${snip}`;
   }
   const ti = trapItem();
   const rig = ti && trapOfItem(ti.kind) === 'doorGun' && !d?.open ? '  [T] rig the door gun' : '';
-  return `[E] ${d?.open ? 'close' : 'open'} door${key}${rig}`;
+  return `[E] ${d?.open ? 'close' : 'open'} door${key}${rig}${snip}`;
 }
 
 const helpPanel = document.createElement('div');
@@ -589,6 +595,7 @@ const CONTROLS: [string, string, string][] = [
   ['Pick weapon', '1-5', 'D-pad'],
   ['Place trap', 'T', 'L'],
   ['Scanner', 'G', 'R'],
+  ['Disarm a trap (snippers)', 'R', 'Right stick click'],
   ['Crafting', 'Tab, then 1/2 or click', '+, then d-pad up/right'],
   ['Cancel', 'X / Esc', 'Left stick click'],
   ['Map', 'M', '−'],
@@ -733,6 +740,7 @@ function touchLabels(text: string): string {
     .replace(/\[E\]/g, '[USE]')
     .replace(/\[F\]/g, '[KEY]')
     .replace(/\[T\]/g, '[TRAP]')
+    .replace(/\[R\]/g, '[SNIP]')
     .replace(/\[X\]/g, '[✕]');
 }
 
@@ -741,6 +749,7 @@ const BUSY_TEXT = {
   search: 'Searching',
   arm: 'Arming the trap (hold still)',
   pick: 'Picking the lock',
+  disarm: 'Disarming',
 };
 
 function frame(now: number): void {
@@ -766,6 +775,7 @@ function frame(now: number): void {
       else say('No trap in your bag. Press Tab to craft one.');
     }
     if (p === 'scanner') socket.send({ t: 'action', kind: 'useScanner' });
+    if (p === 'disarm') socket.send({ t: 'action', kind: 'disarm' });
     if (p === 'cancel') {
       if (me.placing) socket.send({ t: 'action', kind: 'cancelPlacement' });
       if (!craftPanel.hidden) toggleCraft();
@@ -855,7 +865,9 @@ function frame(now: number): void {
     `Mcguffins ${got}/${MCGUFFINS.length}${got === MCGUFFINS.length ? '  Get to the helicopter on the roof!' : ''}\n` +
     `HP ${me.hp}${me.snared > 0 ? '  SNARED' : ''}   ${WEAPONS[held].name}${ammo}${input.touch ? '' : '   [1-5/Q switch]'}\n${inventoryLine()}`;
   const label = busy?.pick
-    ? `[E] when the gap in the gold ring reaches the pin   ${busy.pick.done}/${busy.pick.rings.length}   [X] stop`
+    ? busy.kind === 'disarm'
+      ? `Disarming: [E] at the pin. One miss sets it off!   ${busy.pick.done}/${busy.pick.rings.length}   [X] stop`
+      : `[E] when the gap in the gold ring reaches the pin   ${busy.pick.done}/${busy.pick.rings.length}   [X] stop`
     : busy
       ? `${BUSY_TEXT[busy.kind]}… ${Math.round(busy.progress * 100)}%`
       : promptFor(b, { ...mover, yaw: input.actions.yaw, pitch: input.actions.pitch });

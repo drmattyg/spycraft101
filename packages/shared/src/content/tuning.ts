@@ -112,6 +112,8 @@ export const TUNING = {
     gunHeight: 1.2,
     /** Arming is heard within this many rooms. */
     armingNoiseRooms: 1,
+    /** Disarming plays the lockpick game at this lock level (rings = level + extraRings). */
+    disarmLevel: 2,
   },
   player: {
     radius: 0.35,

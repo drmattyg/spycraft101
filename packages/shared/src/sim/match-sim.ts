@@ -552,6 +552,7 @@ export class MatchSim {
     p: SimPlayer,
     level: number,
     target: { door?: DoorInfo; furniture?: FurnitureInfo },
+    kind: 'pick' | 'disarm' = 'pick',
   ): void {
     const L = TUNING.lockpick;
     const rings: PickRing[] = [];
@@ -562,7 +563,7 @@ export class MatchSim {
         speed: this.rng.chance(0.5) ? speed : -speed,
       });
     }
-    this.startBusy(p, 'pick', L.timeLimit, { ...target, pick: { rings, done: 0, lastT: 0 } });
+    this.startBusy(p, kind, L.timeLimit, { ...target, pick: { rings, done: 0, lastT: 0 } });
   }
 
   /**
@@ -578,7 +579,13 @@ export class MatchSim {
     if (!(t >= pick.lastT) || t > elapsed + TUNING.lockpick.pressSlack) return;
     pick.lastT = t;
     const ring = pick.rings[pick.done]!;
-    if (Math.abs(ringAngle(ring, t)) <= TUNING.lockpick.notchWidth / 2) {
+    const hit = Math.abs(ringAngle(ring, t)) <= TUNING.lockpick.notchWidth / 2;
+    if (b.kind === 'disarm') {
+      if (hit && ++pick.done < pick.rings.length) return;
+      p.busy = null;
+      return this.finishDisarm(p, b, hit);
+    }
+    if (hit) {
       pick.done++;
     } else {
       pick.done = 0;
@@ -624,7 +631,7 @@ export class MatchSim {
       if (this.tick < b.endTick) continue;
       p.busy = null;
       if (b.pick) {
-        this.tell(p, 'You give up on the lock.');
+        this.tell(p, b.kind === 'disarm' ? 'You leave it alone.' : 'You give up on the lock.');
         continue;
       }
       if (b.door) this.finishKick(p, b.door);
@@ -874,6 +881,59 @@ export class MatchSim {
       p,
       `Scanner: ${found.length ? `${found.length} trap${found.length === 1 ? '' : 's'} here!` : 'no traps here.'}${left}`,
     );
+  }
+
+  /**
+   * R with snippers: try to disarm a trap on the door you face, or under the rug you
+   * look at or stand on. You never know if anything is there until you finish:
+   * every ring set clears it, one miss sets it off.
+   */
+  disarm(id: string): void {
+    const p = this.players.get(id);
+    if (!p || p.dead || p.busy) return;
+    if (!p.inventory.some((i) => i.kind === 'snippers'))
+      return this.tell(p, 'You have no snippers.');
+    const lookingDown = p.state.pitch <= -TUNING.player.lookDownPitch;
+    const rug = findFurniture(this.building, p.state, TRAPS.snap.anchors);
+    const t = findTarget(this.building, p.state, [], { doorsOnly: true });
+    const door = t?.kind === 'door' ? t.door : null;
+    const level = TUNING.traps.disarmLevel;
+    if (rug && (lookingDown || !door))
+      return this.startPick(p, level, { furniture: rug }, 'disarm');
+    if (door) return this.startPick(p, level, { door }, 'disarm');
+    this.tell(p, 'Aim at a door or a rug to check it for traps.');
+  }
+
+  private finishDisarm(p: SimPlayer, b: Busy, success: boolean): void {
+    const sn = p.inventory.find((i) => i.kind === 'snippers');
+    if (sn) {
+      sn.uses = (sn.uses ?? 1) - 1;
+      if (sn.uses <= 0) p.inventory = p.inventory.filter((i) => i !== sn);
+    }
+    const trap = this.traps.find((x) =>
+      b.door ? x.door?.id === b.door.id : x.furniture?.id === b.furniture?.id,
+    );
+    if (!trap) {
+      return this.tell(
+        p,
+        success
+          ? 'You check it carefully. There was no trap.'
+          : 'The snippers slip. Nothing happens.',
+      );
+    }
+    if (!success) {
+      this.tell(p, 'Wrong wire!');
+      if (b.door) return this.springDoorTraps(b.door);
+      return this.springSnap(trap, p);
+    }
+    this.traps = this.traps.filter((x) => x !== trap);
+    const name = TRAPS[trap.kind].name.toLowerCase();
+    if (p.inventory.length < TUNING.items.bagSize) {
+      p.inventory.push(makeItem(this.nextItemId++, TRAPS[trap.kind].item));
+      this.tell(p, `Disarmed a ${name}. It's yours now.`);
+    } else {
+      this.tell(p, `Disarmed a ${name}. Your bag is full, so you leave it in pieces.`);
+    }
   }
 
   private trapRooms(t: PlacedTrap): number[] {

@@ -372,6 +372,72 @@ describe('two bots over a real server', () => {
     b.close();
   }, 60000);
 
+  it('disarms a door gun with snippers and keeps the trap (M2)', async () => {
+    let seed = 0;
+    for (;;) {
+      seed++;
+      const sim = new MatchSim(seed, seed);
+      const home = roomAt(sim.building.spawns[0]!);
+      const door = doorsOfRoom(sim.building, home)[0];
+      const fs = sim.building.furniture.filter((f) => f.room === home);
+      if (door && !sim.doors[door.id]!.locked && fs.some((f) => f.kind !== 'rug')) break;
+    }
+    const a = new Bot(url);
+    await a.connect();
+    a.send({ t: 'createMatch', avatar: 'walther', solo: true, seed, itemSeed: seed });
+    await a.waitFor('lobbyState');
+    a.send({ t: 'ready' });
+    const start = await a.waitFor('matchStart');
+    await a.waitFor('snapshot');
+    const building = generateBuilding(start.seed);
+    const home = roomAt(a.state!.pos);
+    const rb = building.rooms[home]!.bounds;
+    const rc = { x: (rb.min.x + rb.max.x) / 2, z: (rb.min.z + rb.max.z) / 2 };
+    const mount = building.furniture.find((f) => f.room === home && f.kind !== 'rug')!;
+    const door = doorsOfRoom(building, home)[0]!;
+    const dc = {
+      x: (door.box.min.x + door.box.max.x) / 2,
+      z: (door.box.min.z + door.box.max.z) / 2,
+    };
+    const inward =
+      door.along === 'x'
+        ? { x: 0, z: Math.sign(rc.z - dc.z) }
+        : { x: Math.sign(rc.x - dc.x), z: 0 };
+    a.send({ t: 'debugGive', kind: 'doorGunTrap' });
+    a.send({ t: 'debugGive', kind: 'snippers' });
+    await a.waitFor('snapshot', (s) => s.inventory.length >= 2);
+    const trapId = a.snapshot!.inventory.find((i) => i.kind === 'doorGunTrap')!.id;
+    await a.walkTo(rc.x, rc.z, 0.5);
+    await a.walkTo(dc.x + inward.x * 1.2, dc.z + inward.z * 1.2, 0.2);
+    await a.face(dc.x, dc.z);
+    a.send({ t: 'action', kind: 'placeTrap', itemId: trapId });
+    await a.waitFor('snapshot', (s) => s.me.placing?.door === door.id);
+    const mc = {
+      x: (mount.box.min.x + mount.box.max.x) / 2,
+      z: (mount.box.min.z + mount.box.max.z) / 2,
+    };
+    const fwd = { x: -Math.sin(mount.facing), z: -Math.cos(mount.facing) };
+    await a.walkTo(rc.x, rc.z, 0.5);
+    await a.walkTo(mc.x + fwd.x * 1.2, mc.z + fwd.z * 1.2, 0.2);
+    await a.face(mc.x, mc.z);
+    a.send({ t: 'action', kind: 'placeTrap', itemId: trapId });
+    await a.waitFor('snapshot', (s) => s.busy === null && s.traps.length === 1, 8000);
+
+    // Back to the door: R with snippers starts the disarm game.
+    await a.walkTo(rc.x, rc.z, 0.5);
+    await a.walkTo(dc.x + inward.x * 1.2, dc.z + inward.z * 1.2, 0.2);
+    await a.face(dc.x, dc.z);
+    a.send({ t: 'action', kind: 'disarm' });
+    await a.pickLock();
+    const done = await a.waitFor('snapshot', (s) =>
+      s.events.some((e) => e.t === 'message' && e.text.startsWith('Disarmed')),
+    );
+    expect(done.traps).toEqual([]);
+    expect(done.inventory.some((i) => i.kind === 'doorGunTrap')).toBe(true);
+    expect(done.inventory.find((i) => i.kind === 'snippers')!.uses).toBe(ITEMS.snippers.uses - 1);
+    a.close();
+  });
+
   it('escapes in the helicopter with all four mcguffins, then both get a rematch', async () => {
     const a = new Bot(url);
     const b = new Bot(url);

@@ -69,7 +69,7 @@ Not in M1: lockpicking, disarming, status effects beyond the snap trap's snare, 
 ### M2: More traps
 
 - Lockpick minigame (rotating rings, difficulty scales with lock level). Becomes the quiet alternative to kicking, and leaves the door intact. Wall safes start requiring it.
-- Snippers (3 uses) and trap disarming, reusing the minigame. Disarm can be attempted where no trap exists and can set the trap off.
+- Snippers (3 uses) and trap disarming, reusing the minigame. Disarm can be attempted where no trap exists and can set the trap off. Done in Phase 2.2: one miss sets the trap off; a disarmed trap is yours to place.
 - Status effects in full: stun, burning (damage over time), shocked.
 - Fire extinguisher in about 30% of rooms, puts out burning.
 - Traps from Matt's list: electrical wire on doorknob, whoopee cushion gas, propane tank in drawers or painting, tranq darts, fire darts, proximity mine with warning beep and area damage, anvil on door, anvil + string on rug, and the +50% damage combos.

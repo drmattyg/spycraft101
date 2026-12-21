@@ -20,6 +20,7 @@ export type Press =
   | 'nextWeapon'
   | 'placeTrap'
   | 'scanner'
+  | 'disarm'
   | 'craft'
   | 'cancel'
   | 'help'
@@ -51,6 +52,7 @@ const PAD_PRESSES: Partial<Record<number, Press>> = {
   13: 'slot3', // d-pad down
   14: 'slot4', // d-pad left
   10: 'cancel', // left stick click
+  11: 'disarm', // right stick click
   16: 'help', // home
 };
 const PAD_JUMP = 0; // bottom face (Switch B)
@@ -85,6 +87,7 @@ export class InputController {
         if (e.code === 'KeyQ') this.presses.push('nextWeapon');
         if (e.code === 'KeyT') this.presses.push('placeTrap');
         if (e.code === 'KeyG') this.presses.push('scanner');
+        if (e.code === 'KeyR') this.presses.push('disarm');
         if (e.code === 'Tab') this.presses.push('craft');
         if (e.code === 'KeyX' || e.code === 'Escape') this.presses.push('cancel');
         if (e.code === 'KeyH') this.presses.push('help');

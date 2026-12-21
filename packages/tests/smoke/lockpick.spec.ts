@@ -7,7 +7,9 @@ const phase = (p: Page) =>
 const send = (p: Page, m: object) =>
   p.evaluate((m) => (window as unknown as { __send: (m: object) => void }).__send(m), m);
 
-test('picks a lock: the overlay shows the rings, X stops', async ({ browser }) => {
+test('picks a lock and tries to disarm: the overlay shows the rings, X stops', async ({
+  browser,
+}) => {
   const p = await (await browser.newContext()).newPage();
   await p.goto('/');
   await p.click('#solo');
@@ -50,6 +52,17 @@ test('picks a lock: the overlay shows the rings, X stops', async ({ browser }) =
   await expect(p.locator('#pick')).toBeVisible();
   await p.waitForTimeout(400);
   await p.screenshot({ path: `${SHOTS}/8-lockpick.png` });
+  await p.keyboard.press('KeyX');
+  await expect(p.locator('#pick')).toBeHidden();
+
+  // Snippers: R at the same door plays the disarm version.
+  await send(p, { t: 'debugGive', kind: 'snippers' });
+  await expect(p.locator('#prompt')).toContainText('[R] disarm');
+  await p.keyboard.press('KeyR');
+  await expect(p.locator('#pick')).toBeVisible();
+  await expect(p.locator('#prompt')).toContainText('One miss sets it off');
+  await p.waitForTimeout(300);
+  await p.screenshot({ path: `${SHOTS}/9-disarm.png` });
   await p.keyboard.press('KeyX');
   await expect(p.locator('#pick')).toBeHidden();
 });
