@@ -41,6 +41,9 @@ import {
   type SnapshotMsg,
   type Vec3,
   type ItemKind,
+  type EffectTimes,
+  EFFECTS,
+  EFFECT_KINDS,
   type McguffinState,
   type OpenContainerState,
   containerItemSpot,
@@ -200,7 +203,13 @@ let collision: BoxCollisionWorld | null = null;
 let correction: Vec3 = { x: 0, y: 0, z: 0 };
 const remote = new Map<
   string,
-  { avatar: AvatarId; buf: InterpolationBuffer; dead: boolean; weapon: WeaponKind }
+  {
+    avatar: AvatarId;
+    buf: InterpolationBuffer;
+    dead: boolean;
+    weapon: WeaponKind;
+    effects: EffectTimes;
+  }
 >();
 /** Estimated (local seconds - server seconds). */
 let clockOffset: number | null = null;
@@ -214,6 +223,7 @@ let me: SelfStatus = {
   respawnIn: 0,
   equipped: null,
   snared: 0,
+  effects: { burning: 0, stunned: 0, poisoned: 0, woozy: 0, webbed: 0 },
   placing: null,
 };
 let traps: TrapState[] = [];
@@ -370,13 +380,20 @@ function onSnapshot(s: SnapshotMsg): void {
     seen.add(e.id);
     let r = remote.get(e.id);
     if (!r) {
-      r = { avatar: e.avatar, buf: new InterpolationBuffer(), dead: e.dead, weapon: e.weapon };
+      r = {
+        avatar: e.avatar,
+        buf: new InterpolationBuffer(),
+        dead: e.dead,
+        weapon: e.weapon,
+        effects: e.effects,
+      };
       remote.set(e.id, r);
     }
     // A respawn is a teleport: don't slide across the building.
     if (r.dead && !e.dead) r.buf.clear();
     r.dead = e.dead;
     r.weapon = e.weapon;
+    r.effects = e.effects;
     r.buf.push(serverTime, e.pos, e.yaw);
   }
   for (const id of remote.keys()) if (!seen.has(id)) remote.delete(id);
@@ -461,6 +478,9 @@ const SOUND_TEXT = {
   punch: () => 'You hear a scuffle nearby.',
   arming: (w: string) => `Faint clicking and scraping on ${w}…`,
   snap: (w: string) => `SNAP! A trap went off on ${w}.`,
+  beep: () => 'Beep… beep… beep…',
+  explosion: (w: string) => `BOOM! An explosion on ${w}.`,
+  extinguisher: () => 'A fire extinguisher hisses nearby.',
 };
 
 const WEAPON_SFX: Record<WeaponKind, Sfx> = {
@@ -477,6 +497,9 @@ const SOUND_SFX: Record<SoundKind, Sfx> = {
   punch: 'punch',
   arming: 'arming',
   snap: 'snap',
+  beep: 'click',
+  explosion: 'explosion',
+  extinguisher: 'drawer',
 };
 
 /** Loudness by how many rooms away a sound is (floors count as steps). */
@@ -606,6 +629,17 @@ function placePrompt(b: Building, mover: MoverState): string | null {
   if (!kind) return null;
   if (kind === 'snap' && findFurniture(b, mover, TRAPS.snap.anchors))
     return '[T] hide the snap trap under this rug';
+  if (kind === 'proxMine') return '[T] drop the proximity mine at your feet';
+  if (kind === 'propane') {
+    const t = findTarget(b, mover, []);
+    const anchors: readonly string[] = TRAPS.propane.anchors;
+    if (
+      t?.kind === 'furniture' &&
+      anchors.includes(t.furniture.kind) &&
+      !openContainers.some((c) => c.furnitureId === t.furniture.id)
+    )
+      return `[T] hide the propane in the ${FURNITURE[t.furniture.kind].name.toLowerCase()}`;
+  }
   return null;
 }
 
@@ -632,6 +666,7 @@ function promptFor(b: Building, mover: MoverState): string {
   if (snips && (!t || mover.pitch <= -TUNING.player.lookDownPitch)) {
     const rug = findFurniture(b, mover, ['rug']);
     if (rug) return '[R] check under the rug for a trap';
+    if (mover.pitch <= -TUNING.player.lookDownPitch) return '[R] check the floor for a mine';
   }
   if (!t) return '';
   if (t.kind === 'bag') return '[E] take everything from the dropped bag';
@@ -641,6 +676,10 @@ function promptFor(b: Building, mover: MoverState): string {
   }
   if (t.kind === 'furniture') {
     const name = FURNITURE[t.furniture.kind].name.toLowerCase();
+    if (t.furniture.kind === 'extinguisher')
+      return me.effects.burning > 0
+        ? '[E] put yourself out!'
+        : 'Fire extinguisher, for when you catch fire';
     const open = openContainers.find((c) => c.furnitureId === t.furniture.id);
     if (open) {
       const first = open.items[0];
@@ -837,6 +876,18 @@ function drawCraft(): void {
   craftPanel.replaceChildren(...rows);
 }
 
+/** Active status effects for the HUD, e.g. "  ON FIRE 4s". */
+function effectsLine(): string {
+  const parts: string[] = [];
+  for (const k of EFFECT_KINDS) {
+    const left = me.effects[k];
+    if (left > 0 && k !== 'poisoned')
+      parts.push(`${EFFECTS[k].name.toUpperCase()} ${Math.ceil(left)}s`);
+    if (left > 0 && k === 'poisoned') parts.push('POISONED');
+  }
+  return parts.length ? `  ${parts.join('  ')}` : '';
+}
+
 function inventoryLine(): string {
   if (!inventory.length) return 'Bag: empty';
   return (
@@ -920,8 +971,8 @@ function frame(now: number): void {
     acc -= STEP_MS;
     if (!playing || !predictor) continue;
     const a = input.actions;
-    // The server holds you still while snared or dead; predict the same.
-    const stuck = me.snared > 0 || me.dead;
+    // The server holds you still while snared, stunned, webbed or dead; predict the same.
+    const stuck = me.snared > 0 || me.dead || me.effects.stunned > 0 || me.effects.webbed > 0;
     const cmd: InputCommand = {
       seq: ++seq,
       moveX: stuck ? 0 : a.moveX,
@@ -977,7 +1028,7 @@ function frame(now: number): void {
   hud.textContent =
     `${roomLabel(b, room)}  ping ${ping}ms${lag}${clock}${pad}\n` +
     `Mcguffins ${got}/${MCGUFFINS.length}${got === MCGUFFINS.length ? '  Get to the helicopter on the roof!' : ''}\n` +
-    `HP ${me.hp}${me.snared > 0 ? '  SNARED' : ''}   ${WEAPONS[held].name}${ammo}${input.touch ? '' : '   [1-5/Q switch]'}\n${inventoryLine()}`;
+    `HP ${me.hp}${me.snared > 0 ? '  SNARED' : ''}${effectsLine()}   ${WEAPONS[held].name}${ammo}${input.touch ? '' : '   [1-5/Q switch]'}\n${inventoryLine()}`;
   const label = busy?.pick
     ? busy.kind === 'disarm'
       ? `Disarming: [E] at the pin. One miss sets it off!   ${busy.pick.done}/${busy.pick.rings.length}   [X] stop`
@@ -1004,6 +1055,7 @@ function frame(now: number): void {
         yaw: at.yaw,
         dead: r.dead,
         weapon: r.weapon,
+        effects: r.effects,
       });
   }
   scene?.setBags(bags);

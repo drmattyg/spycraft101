@@ -445,6 +445,55 @@ describe('two bots over a real server', () => {
     a.close();
   });
 
+  it('drops a proximity mine, sets it off, burns, and uses the extinguisher (playtest 2)', async () => {
+    const a = new Bot(url);
+    await a.connect();
+    a.send({ t: 'createMatch', avatar: 'walther', solo: true, seed: 5, itemSeed: 5 });
+    await a.waitFor('lobbyState');
+    a.send({ t: 'ready' });
+    const start = await a.waitFor('matchStart');
+    await a.waitFor('snapshot');
+    const building = generateBuilding(start.seed);
+    const home = roomAt(a.state!.pos);
+    const rb = building.rooms[home]!.bounds;
+    const rc = { x: (rb.min.x + rb.max.x) / 2, z: (rb.min.z + rb.max.z) / 2 };
+    a.send({ t: 'debugGive', kind: 'proxMineTrap' });
+    await a.waitFor('snapshot', (s) => s.inventory.some((i) => i.kind === 'proxMineTrap'));
+    await a.walkTo(rc.x, rc.z, 0.3);
+    const mineId = a.snapshot!.inventory.find((i) => i.kind === 'proxMineTrap')!.id;
+    a.send({ t: 'action', kind: 'placeTrap', itemId: mineId });
+    await a.waitFor('snapshot', (s) => s.busy === null && s.traps.length === 1, 8000);
+    const at = a.snapshot!.traps[0]!.pos!;
+    // Step away, then walk back over it: beep, then boom.
+    await a.walkTo(at.x + 2.5, at.z, 0.3);
+    await a.walkTo(at.x, at.z, 0.4);
+    const boom = await a.waitFor(
+      'snapshot',
+      (s) => s.events.some((e) => e.t === 'explosion' && e.kind === 'mine'),
+      5000,
+    );
+    expect(
+      a.messages.some(
+        (m) => m.t === 'snapshot' && m.events.some((e) => e.t === 'sound' && e.sound === 'beep'),
+      ),
+    ).toBe(true);
+    await a.waitFor('snapshot', (s) => s.me.effects.burning > 0 || s.me.dead);
+    expect(boom.traps).toEqual([]);
+    if (a.snapshot!.me.dead) return a.close();
+    // Run to the extinguisher and put the fire out.
+    const ext = building.furniture.find((f) => f.room === home && f.kind === 'extinguisher')!;
+    const c = { x: (ext.box.min.x + ext.box.max.x) / 2, z: (ext.box.min.z + ext.box.max.z) / 2 };
+    const fwd = { x: -Math.sin(ext.facing), z: -Math.cos(ext.facing) };
+    await a.walkTo(c.x + fwd.x * 1.0, c.z + fwd.z * 1.0, 0.25);
+    await a.face(c.x, c.z);
+    a.send({ t: 'action', kind: 'use' });
+    const out = await a.waitFor('snapshot', (s) =>
+      s.events.some((e) => e.t === 'message' && e.text.includes('fire is out')),
+    );
+    expect(out.me.effects.burning).toBe(0);
+    a.close();
+  }, 30000);
+
   it('escapes in the helicopter with all four mcguffins, then both get a rematch', async () => {
     const a = new Bot(url);
     const b = new Bot(url);

@@ -14,8 +14,10 @@ export interface FurnitureDef {
   chance: number;
   /** Placeholder colour until the art pass. */
   color: number;
-  /** Can hide items. 'safe' takes longer to open. */
+  /** Can hide items. 'safe' needs a lockpick. */
   container: false | 'plain' | 'safe';
+  /** E does something with it (the fire extinguisher). */
+  usable?: true;
 }
 
 export const FURNITURE = {
@@ -68,6 +70,18 @@ export const FURNITURE = {
     chance: 0.5,
     color: 0xeeeeee,
     container: false,
+  },
+  extinguisher: {
+    name: 'Fire extinguisher',
+    size: { w: 0.3, h: 0.6, d: 0.2 },
+    solid: false,
+    mount: 'wall',
+    elevation: 0.8,
+    // Every room has one.
+    chance: 1,
+    color: 0xc02020,
+    container: false,
+    usable: true,
   },
 } as const satisfies Record<string, FurnitureDef>;
 

@@ -70,7 +70,6 @@ export const TUNING = {
     parapetHeight: 1.0,
     /** Furniture wall slots sit this far either side of a wall's centre (doors use the centre). */
     furnitureSlotOffset: 2.4,
-    fireExtinguisherChance: 0.3,
   },
   items: {
     /** Bag slots. */
@@ -112,6 +111,14 @@ export const TUNING = {
     armingNoiseRooms: 1,
     /** Disarming plays the lockpick game at this lock level (rings = level + extraRings). */
     disarmLevel: 2,
+    /** A proximity mine starts beeping when someone comes this close, metres. */
+    mineTriggerRadius: 1.4,
+    /** Seconds from the first beep to the bang. */
+    mineFuseSeconds: 0.8,
+    /** Disarming a mine: it must be this close to where you look, metres. */
+    mineDisarmReach: 1.0,
+    /** Explosions are heard this many rooms away. */
+    blastNoiseRooms: 2,
   },
   player: {
     radius: 0.35,

@@ -1,3 +1,4 @@
+import type { EffectTimes } from '../content/effects.ts';
 import type { AvatarId } from '../content/avatars.ts';
 import type { Item, ItemKind } from '../content/items.ts';
 import type { WeaponKind } from '../content/weapons.ts';
@@ -5,7 +6,7 @@ import type { TrapKind } from '../content/traps.ts';
 import type { InputCommand, MoverState } from '../sim/movement.ts';
 import type { Vec3 } from '../util/math.ts';
 
-export const PROTOCOL_VERSION = 10;
+export const PROTOCOL_VERSION = 11;
 
 // ---- Client to server ----
 
@@ -137,7 +138,16 @@ export interface FloorItemState {
   pos: Vec3;
 }
 
-export type SoundKind = 'kick' | 'doorBreak' | 'gunshot' | 'punch' | 'arming' | 'snap';
+export type SoundKind =
+  | 'kick'
+  | 'doorBreak'
+  | 'gunshot'
+  | 'punch'
+  | 'arming'
+  | 'snap'
+  | 'beep'
+  | 'explosion'
+  | 'extinguisher';
 
 export type GameEvent =
   | { t: 'message'; text: string }
@@ -147,6 +157,8 @@ export type GameEvent =
   | { t: 'shot'; by: string; weapon: WeaponKind; from: Vec3; to: Vec3 }
   /** You took damage; fromYaw is the direction it came from. */
   | { t: 'hurt'; amount: number; fromYaw: number }
+  /** A blast you can see. */
+  | { t: 'explosion'; pos: Vec3; radius: number; kind: ExplosionKind }
   /** Your attack landed. */
   | { t: 'hitConfirm'; amount: number }
   | { t: 'died'; by: string | null }
@@ -169,6 +181,8 @@ export interface SelfStatus {
   equipped: number | null;
   /** Seconds left stuck in a snare. */
   snared: number;
+  /** Seconds left on each status effect (0 = none). */
+  effects: EffectTimes;
   /** Door chosen for a door gun, waiting for you to pick the furniture to mount it on. */
   placing: { itemId: number; door: number } | null;
 }
@@ -183,6 +197,8 @@ export interface TrapState {
   furniture: number | null;
   /** Furniture the door gun is mounted on. */
   mount: number | null;
+  /** Where a floor trap (proximity mine) lies. */
+  pos: Vec3 | null;
   mine: boolean;
 }
 export interface EntityState {
@@ -192,7 +208,10 @@ export interface EntityState {
   yaw: number;
   dead: boolean;
   weapon: WeaponKind;
+  /** Seconds left on each status effect, for showing fire, stun and so on. */
+  effects: EffectTimes;
 }
+export type ExplosionKind = 'propane' | 'mine';
 export interface SnapshotMsg {
   t: 'snapshot';
   tick: number;

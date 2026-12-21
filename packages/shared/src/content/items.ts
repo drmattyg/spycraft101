@@ -21,9 +21,14 @@ export const ITEMS = {
   // Trap components.
   string: { name: 'String', color: 0xe8e4d8 },
   springSnap: { name: 'Spring snap', color: 0x9a9aa0 },
+  propaneTank: { name: 'Propane tank', color: 0x3070c0 },
+  explosive: { name: 'Plastic explosive', color: 0xd8d0a0 },
+  battery: { name: 'Battery', color: 0x40a040 },
   // Crafted traps, ready to place.
   doorGunTrap: { name: 'Door-gun trap', color: 0xb03020 },
   snapTrap: { name: 'Snap trap', color: 0xb03020 },
+  propaneTrap: { name: 'Propane trap', color: 0xb03020 },
+  proxMineTrap: { name: 'Proximity mine', color: 0xb03020 },
   /** Opens locked doors quietly and cracks wall safes. A use is spent on each success. */
   lockpick: { name: 'Lockpick', uses: 4, color: 0xb0b0c0 },
   /** Disarm a trap on a door or under a rug. A use is spent on each attempt. */
@@ -71,4 +76,7 @@ export const ITEM_SPAWNS: { kind: ItemKind; count: number }[] = [
   { kind: 'scanner', count: 2 },
   { kind: 'lockpick', count: 3 },
   { kind: 'snippers', count: 3 },
+  { kind: 'propaneTank', count: 3 },
+  { kind: 'explosive', count: 2 },
+  { kind: 'battery', count: 2 },
 ];

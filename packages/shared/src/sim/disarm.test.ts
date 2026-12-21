@@ -96,12 +96,22 @@ function play(s: MatchSim, id: string, missAt = -1): void {
   }
 }
 
+const extra = () => ({ pos: null, fuseTick: null, near: new Set<string>() });
+
 function doorGun(s: MatchSim, door: DoorInfo, mount: FurnitureInfo): void {
-  s.traps.push({ id: 900, kind: 'doorGun', owner: 'b', door, furniture: null, mount });
+  s.traps.push({ id: 900, kind: 'doorGun', owner: 'b', door, furniture: null, mount, ...extra() });
 }
 
 function snap(s: MatchSim, rug: FurnitureInfo): void {
-  s.traps.push({ id: 901, kind: 'snap', owner: 'b', door: null, furniture: rug, mount: null });
+  s.traps.push({
+    id: 901,
+    kind: 'snap',
+    owner: 'b',
+    door: null,
+    furniture: rug,
+    mount: null,
+    ...extra(),
+  });
 }
 
 const messages = (s: MatchSim, id: string) =>

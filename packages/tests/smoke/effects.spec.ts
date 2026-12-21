@@ -1,0 +1,29 @@
+import { expect, test, type Page } from '@playwright/test';
+
+const SHOTS = 'test-results/screenshots';
+
+const phase = (p: Page) =>
+  p.evaluate(() => (window as unknown as { __spycraft: { phase: string } }).__spycraft.phase);
+const send = (p: Page, m: object) =>
+  p.evaluate((m) => (window as unknown as { __send: (m: object) => void }).__send(m), m);
+
+test('a proximity mine sets you on fire; the HUD says so', async ({ browser }) => {
+  const p = await (await browser.newContext()).newPage();
+  await p.goto('/');
+  await p.click('#solo');
+  await p.click('#ready');
+  await expect.poll(() => phase(p)).toBe('playing');
+  await send(p, { t: 'debugGive', kind: 'proxMineTrap' });
+  await expect(p.locator('#prompt')).toContainText('[T] drop the proximity mine');
+  await p.keyboard.press('KeyT');
+  await expect(p.locator('#feed')).toContainText('Proximity mine armed', { timeout: 6000 });
+  // Walk away from it and back.
+  await p.keyboard.down('KeyS');
+  await p.waitForTimeout(700);
+  await p.keyboard.up('KeyS');
+  await p.keyboard.down('KeyW');
+  await expect(p.locator('#hud')).toContainText('ON FIRE', { timeout: 5000 });
+  await p.keyboard.up('KeyW');
+  await p.waitForTimeout(200);
+  await p.screenshot({ path: `${SHOTS}/10-on-fire.png` });
+});

@@ -350,7 +350,6 @@ export function generateBuilding(seed: number): Building {
   // ---- Furniture ----
   const furniture: FurnitureInfo[] = [];
   for (const r of rooms) {
-    r.hasExtinguisher = rng.chance(B.fireExtinguisherChance);
     const o = r.bounds.min;
     const holes: Aabb[] = [];
     for (const c of [hatchUp.get(r.index), holeDown.get(r.index)]) {
@@ -419,6 +418,7 @@ export function generateBuilding(seed: number): Building {
       );
     slots = slots.filter((s) => clearOfHoles(boxFor(s, 'drawers')));
 
+    const ext = slots.pop();
     for (const kind of ['drawers', 'tv', 'painting', 'outlet'] as const) {
       if (!rng.chance(FURNITURE[kind].chance)) continue;
       const slot = slots.shift();
@@ -430,6 +430,17 @@ export function generateBuilding(seed: number): Building {
         box: boxFor(slot, kind),
         facing: slot.facing,
       });
+    }
+    // A fire extinguisher on the wall of every room; its slot is set aside first.
+    if (ext) {
+      furniture.push({
+        id: furniture.length,
+        kind: 'extinguisher',
+        room: r.index,
+        box: boxFor(ext, 'extinguisher'),
+        facing: ext.facing,
+      });
+      r.hasExtinguisher = true;
     }
     if (rng.chance(FURNITURE.rug.chance)) {
       const d = FURNITURE.rug.size;
