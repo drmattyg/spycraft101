@@ -5,6 +5,7 @@ import {
   forwardOf,
   roomIndex,
   type Building,
+  type McguffinState,
   type Vec3,
 } from '@spycraft/shared';
 
@@ -14,15 +15,27 @@ const LABEL = 18;
 const CELL = 60;
 const GAP = 4;
 const PAD = 22;
+const LEGEND_LINE = 17;
+const LEGEND: [string, string, string][] = [
+  ['●', '#ff6b5b', 'You (line shows where you face)'],
+  ['★', '#ffd700', 'A mcguffin is in this room'],
+  ['▬', '#c9a227', 'Door'],
+  ['▲', '#e8e4d8', 'Ladder up'],
+  ['▼', '#e8e4d8', 'Hole down to here'],
+  ['R', '#e8e4d8', 'Ladder to the roof (helicopter)'],
+];
 
 /**
- * Three 3x3 floor grids side by side. Only visited rooms are filled in, with
- * their doors and ladders. The opponent is never shown.
+ * The floors stacked like the building. Visited rooms are filled in with their
+ * doors and ladders; every room holding a mcguffin gets a star. The opponent
+ * is never shown.
  */
 export class MapView {
   readonly el: HTMLCanvasElement;
   private ctx: CanvasRenderingContext2D;
   readonly visited = new Set<number>();
+  mcguffins: McguffinState[] = [];
+  private legendTop: number;
   private gridW = NX * CELL + (NX - 1) * GAP;
   private gridH = NZ * CELL + (NZ - 1) * GAP;
 
@@ -32,7 +45,9 @@ export class MapView {
     this.el.id = 'map';
     // Floors stacked like the building: top floor at the top.
     this.el.width = this.gridW + PAD * 2;
-    this.el.height = PAD + floors * (this.gridH + LABEL + PAD);
+    this.legendTop = PAD + floors * (this.gridH + LABEL + PAD);
+    this.el.width = Math.max(this.el.width, 370);
+    this.el.height = this.legendTop + (LEGEND.length + 1) * LEGEND_LINE + PAD;
     this.el.hidden = true;
     this.ctx = this.el.getContext('2d')!;
   }
@@ -101,6 +116,32 @@ export class MapView {
         c.fillText('▼', x + 3, y + 3);
       }
     }
+    // Mcguffins: a star per mcguffin in its room, whether you have been there or not.
+    c.font = '18px sans-serif';
+    const perRoom = new Map<number, number>();
+    for (const m of this.mcguffins) {
+      if (m.room === null || m.room === ROOF_INDEX) continue;
+      const n = perRoom.get(m.room) ?? 0;
+      perRoom.set(m.room, n + 1);
+      const r = b.rooms[m.room]!;
+      const [x, y] = this.cellOrigin(r.ix, r.iz, r.floor);
+      c.fillStyle = '#ffd700';
+      c.fillText('★', x + CELL - 22 - n * 14, y + CELL - 24);
+    }
+    c.font = '13px Courier New, monospace';
+    // Legend.
+    let ly = this.legendTop;
+    for (const [sym, color, text] of LEGEND) {
+      c.fillStyle = color;
+      c.fillText(sym, PAD, ly);
+      c.fillStyle = '#e8e4d8';
+      c.fillText(text, PAD + 20, ly);
+      ly += LEGEND_LINE;
+    }
+    const mine = this.mcguffins.filter((m) => m.holder === 'you').length;
+    const theirs = this.mcguffins.filter((m) => m.holder === 'opponent').length;
+    c.fillStyle = '#ffd700';
+    c.fillText(`You carry ${mine}, the other spy carries ${theirs}`, PAD, ly);
     // You.
     if (current >= 0) {
       const floor = current === ROOF_INDEX ? TUNING.building.floors - 1 : b.rooms[current]!.floor;

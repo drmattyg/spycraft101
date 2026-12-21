@@ -69,5 +69,13 @@ test('plays solo on an iPhone with the on-screen controls', async ({ browser }) 
   await touch(p, 'touchstart', 3, box.x + box.width / 2, box.y + box.height / 2);
   await expect(p.locator('#craft')).toBeVisible();
   await p.screenshot({ path: `${SHOTS}/touch-2-craft.png` });
+  // The panel's own ✕ closes it (it sits above the touch layer).
+  const close = (await p.locator('#craft .close').boundingBox())!;
+  const at = { x: close.x + close.width / 2, y: close.y + close.height / 2 };
+  expect(await p.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.className, at)).toBe(
+    'close',
+  );
+  await p.tap('#craft .close');
+  await expect(p.locator('#craft')).toBeHidden();
   await ctx.close();
 });

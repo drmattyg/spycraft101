@@ -1,8 +1,9 @@
 import { FURNITURE } from '../content/furniture.ts';
-import { ITEMS, isMcguffin, type Item } from '../content/items.ts';
+import { ITEMS, MCGUFFINS, isMcguffin, type Item } from '../content/items.ts';
 import { TUNING } from '../content/tuning.ts';
 import type {
   BagState,
+  McguffinState,
   BusyKind,
   DoorState,
   EndReason,
@@ -27,6 +28,7 @@ import {
   type DoorInfo,
   type FurnitureInfo,
 } from '../world/building.ts';
+import { containerItemSpot } from '../world/containers.ts';
 import { pointInAabb, type BoxCollisionWorld } from '../world/collision.ts';
 import { WEAPONS, damageAt, weaponOfItem, type WeaponKind } from '../content/weapons.ts';
 import { positionAt, rayHitsCylinder, rayHitsCylinder3 } from './combat.ts';
@@ -441,14 +443,33 @@ export class MatchSim {
 
   // ---- Actions ----
 
-  /** E: open or close a door, kick a locked one, search a container, or pick up an item. */
+  /** Containers anyone has opened. They stay open, and their contents are on show. */
+  readonly opened = new Set<number>();
+
+  /** Items in opened containers in a room, at the spots they are drawn. */
+  private openItemsIn(room: number): { id: number; pos: Vec3; furniture: FurnitureInfo }[] {
+    const out: { id: number; pos: Vec3; furniture: FurnitureInfo }[] = [];
+    for (const fid of this.opened) {
+      const f = this.building.furniture[fid]!;
+      if (f.room !== room) continue;
+      const items = this.containers.get(fid) ?? [];
+      items.forEach((it, i) =>
+        out.push({ id: it.id, pos: containerItemSpot(f, i, items.length), furniture: f }),
+      );
+    }
+    return out;
+  }
+
+  /** E: open or close a door, kick a locked one, open a container, or pick up an item. */
   use(id: string): void {
     const p = this.players.get(id);
     if (!p || p.busy || p.dead) return;
     const room = roomAt(p.state.pos);
+    const inside = this.openItemsIn(room);
     const floor = this.floorItems
       .filter((f) => f.room === room)
-      .map((f) => ({ id: f.item.id, pos: f.pos }));
+      .map((f) => ({ id: f.item.id, pos: f.pos }))
+      .concat(inside);
     const bags = this.bags.filter((b) => b.room === room);
     const t = findTarget(this.building, p.state, floor, { bags });
     if (!t) return;
@@ -466,17 +487,23 @@ export class MatchSim {
       return;
     }
     if (t.kind === 'furniture') {
+      const f = t.furniture;
+      if (this.opened.has(f.id)) {
+        const first = (this.containers.get(f.id) ?? [])[0];
+        if (!first) return this.tell(p, `The ${FURNITURE[f.kind].name.toLowerCase()} is empty.`);
+        return this.takeFromContainer(p, f, first.id);
+      }
       const safe = FURNITURE[t.furniture.kind].container === 'safe';
       if (safe) {
         if (!this.lockpickOf(p))
           return this.tell(p, 'The wall safe is locked. You need a lockpick.');
         return this.startPick(p, TUNING.items.safeLockLevel, { furniture: t.furniture });
       }
-      return this.startBusy(p, 'search', TUNING.items.searchTime, { furniture: t.furniture });
+      return this.openContainer(p, f);
     }
-    if (t.kind === 'bag') {
-      return this.startBusy(p, 'search', TUNING.items.searchTime, { bagId: t.bagId });
-    }
+    if (t.kind === 'bag') return this.lootBag(p, t.bagId);
+    const inBox = inside.find((x) => x.id === t.itemId);
+    if (inBox) return this.takeFromContainer(p, inBox.furniture, inBox.id);
     const i = this.floorItems.findIndex((f) => f.item.id === t.itemId);
     if (i < 0) return;
     if (p.inventory.length >= TUNING.items.bagSize) return this.tell(p, 'Your bag is full.');
@@ -606,7 +633,7 @@ export class MatchSim {
       s.locked = false;
       this.tell(p, 'Click. The lock gives.');
     }
-    if (b.furniture) this.finishSearch(p, b.furniture);
+    if (b.furniture) this.openContainer(p, b.furniture);
   }
 
   // ---- Tick ----
@@ -635,8 +662,6 @@ export class MatchSim {
         continue;
       }
       if (b.door) this.finishKick(p, b.door);
-      if (b.furniture) this.finishSearch(p, b.furniture);
-      if (b.bagId !== undefined) this.finishBag(p, b.bagId);
       if (b.arm) this.finishArm(p, b.arm);
     }
     this.checkSnapTraps();
@@ -959,32 +984,36 @@ export class MatchSim {
     }
   }
 
-  private finishSearch(p: SimPlayer, f: FurnitureInfo): void {
-    const contents = this.containers.get(f.id) ?? [];
-    const space = TUNING.items.bagSize - p.inventory.length;
-    const taken = contents.slice(0, Math.max(0, space));
-    const left = contents.slice(taken.length);
-    if (left.length) this.containers.set(f.id, left);
-    else this.containers.delete(f.id);
-    p.inventory.push(...taken);
-    p.events.push({ t: 'searched', furnitureId: f.id, found: taken.map((i) => i.kind) });
+  /** Opens a container for good; what is inside is on show to anyone in view. */
+  private openContainer(p: SimPlayer, f: FurnitureInfo): void {
+    this.opened.add(f.id);
+    const items = this.containers.get(f.id) ?? [];
     const name = FURNITURE[f.kind].name.toLowerCase();
-    if (taken.length) {
-      this.tell(p, `Found in the ${name}: ${taken.map((i) => ITEMS[i.kind].name).join(', ')}.`);
-    } else {
-      this.tell(p, `The ${name} is empty.`);
-    }
-    if (left.length) this.tell(p, 'Your bag is full; some things were left behind.');
+    this.tell(
+      p,
+      items.length
+        ? `In the ${name}: ${items.map((i) => ITEMS[i.kind].name).join(', ')}. [E] to take.`
+        : `The ${name} is empty.`,
+    );
   }
 
-  private finishBag(p: SimPlayer, bagId: number): void {
+  private takeFromContainer(p: SimPlayer, f: FurnitureInfo, itemId: number): void {
+    const items = this.containers.get(f.id) ?? [];
+    const i = items.findIndex((x) => x.id === itemId);
+    if (i < 0) return;
+    if (p.inventory.length >= TUNING.items.bagSize) return this.tell(p, 'Your bag is full.');
+    const [taken] = items.splice(i, 1);
+    p.inventory.push(taken!);
+    this.tell(p, `Picked up: ${ITEMS[taken!.kind].name}.`);
+  }
+
+  private lootBag(p: SimPlayer, bagId: number): void {
     const bag = this.bags.find((b) => b.id === bagId);
     if (!bag) return;
     const space = Math.max(0, TUNING.items.bagSize - p.inventory.length);
     const taken = bag.items.splice(0, space);
     p.inventory.push(...taken);
     if (!bag.items.length) this.bags = this.bags.filter((b) => b !== bag);
-    p.events.push({ t: 'searched', furnitureId: -1, found: taken.map((i) => i.kind) });
     this.tell(
       p,
       taken.length
@@ -1096,9 +1125,34 @@ export class MatchSim {
       bags: this.bags
         .filter((b) => seen.has(b.room))
         .map((b): BagState => ({ id: b.id, pos: b.pos })),
+      openContainers: [...this.opened]
+        .filter((fid) => seen.has(this.building.furniture[fid]!.room))
+        .map((fid) => ({
+          furnitureId: fid,
+          items: (this.containers.get(fid) ?? []).map((i) => ({ id: i.id, kind: i.kind })),
+        })),
+      mcguffins: this.mcguffinsFor(p),
       timeLeft:
         this.endTick === null ? null : Math.max(0, (this.endTick - this.tick) / TUNING.net.tickHz),
     };
+  }
+
+  /** Where each mcguffin is: carried, on a floor, in a container or in a dead spy's bag. */
+  private mcguffinsFor(p: SimPlayer): McguffinState[] {
+    return MCGUFFINS.map((kind): McguffinState => {
+      for (const q of this.players.values()) {
+        if (q.inventory.some((i) => i.kind === kind))
+          return { kind, room: null, holder: q === p ? 'you' : 'opponent' };
+      }
+      const f = this.floorItems.find((x) => x.item.kind === kind);
+      if (f) return { kind, room: f.room, holder: null };
+      for (const [fid, items] of this.containers) {
+        if (items.some((i) => i.kind === kind))
+          return { kind, room: this.building.furniture[fid]!.room, holder: null };
+      }
+      const bag = this.bags.find((b) => b.items.some((i) => i.kind === kind));
+      return { kind, room: bag ? bag.room : null, holder: null };
+    });
   }
 
   /** Moves a player (tests only). */

@@ -166,8 +166,6 @@ describe('combat', () => {
     const bag = s.bags[0]!;
     put(s, 'a', { ...bag.pos, x: bag.pos.x - 1 }, bag.pos);
     s.use('a');
-    expect(s.players.get('a')!.busy).not.toBeNull();
-    for (let i = 0; i < TUNING.items.searchTime * TUNING.net.tickHz + 1; i++) s.step();
     expect(s.players.get('a')!.inventory.some((i) => i.kind === 'key')).toBe(true);
     expect(s.bags).toHaveLength(0);
   });

@@ -175,7 +175,7 @@ describe('lockpicking', () => {
     expect(s2.players.get('a')!.busy?.kind).toBe('kick');
   });
 
-  it('a wall safe needs a lockpick, and picking it hands over the contents', () => {
+  it('a wall safe needs a lockpick, and picking it opens it', () => {
     // Find a seed with a stocked safe.
     for (let seed = 1; seed < 200; seed++) {
       const s = sim(seed);
@@ -192,9 +192,13 @@ describe('lockpicking', () => {
       expect(s.players.get('a')!.busy!.pick!.rings).toHaveLength(
         TUNING.items.safeLockLevel + TUNING.lockpick.extraRings,
       );
+      const ids = items.map((i) => i.id);
       pickAll(s, 'a');
+      // The safe swings open; each E takes one thing out.
+      expect(s.opened.has(fid)).toBe(true);
+      for (let n = 0; n < ids.length; n++) s.use('a');
       const inv = s.players.get('a')!.inventory.map((i) => i.id);
-      for (const i of items) expect(inv).toContain(i.id);
+      for (const id of ids) expect(inv).toContain(id);
       return;
     }
     throw new Error('no seed with a stocked safe');

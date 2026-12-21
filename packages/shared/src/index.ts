@@ -5,6 +5,7 @@ export * from './content/avatars.ts';
 export * from './world/collision.ts';
 export * from './content/furniture.ts';
 export * from './world/building.ts';
+export * from './world/containers.ts';
 export * from './sim/movement.ts';
 export * from './sim/interact.ts';
 export * from './sim/items.ts';

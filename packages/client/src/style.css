@@ -130,6 +130,7 @@ input {
   text-shadow: 1px 1px 0 #000;
 }
 #map {
+  z-index: 4;
   position: fixed;
   left: 50%;
   top: 50%;
@@ -197,6 +198,8 @@ input {
   pointer-events: none;
 }
 #craft {
+  /* Above the full-screen touch layer, so taps reach its buttons. */
+  z-index: 5;
   position: fixed;
   right: 10px;
   top: 10px;
@@ -388,4 +391,22 @@ body.touch .panel button {
   transform: translate(-50%, -50%);
   pointer-events: none;
   z-index: 4;
+}
+
+/* Close button in panels: big enough for a thumb on an iPad. */
+#craft .close,
+#help .close {
+  position: sticky;
+  top: 0;
+  float: right;
+  width: 44px;
+  height: 44px;
+  margin: 0 0 4px 8px;
+  font-size: 22px;
+  line-height: 1;
+  color: #fff;
+  background: #7a1f1f;
+  border: 2px solid #c9a227;
+  cursor: pointer;
+  z-index: 1;
 }
