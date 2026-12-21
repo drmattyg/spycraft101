@@ -47,3 +47,25 @@ test('new guns: equip the RPG and fire a rocket', async ({ browser }) => {
     .catch(() => {});
   await p.screenshot({ path: `${SHOTS}/11-rpg.png` });
 });
+
+test('silly guns: the chicken gun hatches a chicken', async ({ browser }) => {
+  const p = await (await browser.newContext()).newPage();
+  await p.goto('/');
+  await p.click('#solo');
+  await p.click('#ready');
+  await expect.poll(() => phase(p)).toBe('playing');
+  for (const kind of ['webShooter', 'fartGun', 'chickenGun'])
+    await send(p, { t: 'debugGive', kind });
+  await expect(p.locator('#hud')).toContainText('Chicken gun');
+  await p.keyboard.press('Digit4');
+  await expect(p.locator('#hud')).toContainText('Chicken gun (6)');
+  // Fire until a round is used (a slow CI frame can drop a short press).
+  await expect(async () => {
+    await p.keyboard.down('KeyJ');
+    await p.waitForTimeout(150);
+    await p.keyboard.up('KeyJ');
+    await expect(p.locator('#hud')).toContainText('Chicken gun (5)', { timeout: 1500 });
+  }).toPass({ timeout: 10000 });
+  await p.waitForTimeout(1500);
+  await p.screenshot({ path: `${SHOTS}/12-chicken.png` });
+});

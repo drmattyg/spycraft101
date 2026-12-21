@@ -120,6 +120,26 @@ export const TUNING = {
     /** Explosions are heard this many rooms away. */
     blastNoiseRooms: 2,
   },
+  critters: {
+    /** Chickens wander at this speed, m/s, turning now and then. */
+    chickenSpeed: 1.5,
+    chickenTurnChance: 0.03,
+    chickenRadius: 0.25,
+    chickenHeight: 0.45,
+    chickenLifeSeconds: 90,
+    maxChickens: 8,
+    /** A shot chicken pops: a small blast, and a cooked chicken drops. */
+    chickenBlastRadius: 1.5,
+    chickenBlastDamage: 12,
+    /** Eating a cooked chicken. */
+    cookedChickenHeal: 40,
+  },
+  hazards: {
+    webRadius: 1.0,
+    webSeconds: 30,
+    gasRadius: 2.0,
+    gasSeconds: 6,
+  },
   player: {
     radius: 0.35,
     height: 1.7,

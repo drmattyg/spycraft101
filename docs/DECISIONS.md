@@ -85,3 +85,7 @@ Small choices made by build agents without asking Matt. One line each: date, cho
 - 2026-12-21: One of each gun: picking up a gun you already carry adds its rounds to yours instead. Revolvers stack because they are door-gun parts.
 - 2026-12-21: Rockets are simulated server-side per tick and sent as `projectiles` for rooms in view; blasts only hurt people in the room they land in.
 - 2026-12-21: Number keys 1-9 pick weapons now that there are more guns (the inventory rework will replace this).
+- 2026-12-21: Web shooter fires a slow web glob (projectile). A hit webs the spy for 10 s; a miss leaves a sticky patch on the floor or wall for 30 s that webs the first spy to touch it, then is used up. Why: Matt's "sticky patch on the ground or wall ... or if they get hit".
+- 2026-12-21: Fart gun is a short-range (5 m) zero-damage shot that leaves a 2 m gas cloud for 6 s; anyone inside goes woozy once per cloud. Why: a cloud you can walk into is funnier than a pure hit effect.
+- 2026-12-21: Chicken gun eggs do no damage and hatch a chicken where they land. Chickens wander their room for 90 s (max 8 alive). Any bullet pops one (1.5 m blast, 12 damage) and leaves a cooked chicken; E on it eats it at once (+40 HP, cures poison) rather than carrying it. Why: keeps the bag simple until the inventory rework.
+- 2026-12-21: Placeholder client meshes for rockets, webs, eggs, gas and chickens in render/movers.ts so they are visible now; the art thread can replace them.

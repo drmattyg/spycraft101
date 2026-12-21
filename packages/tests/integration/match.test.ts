@@ -535,6 +535,44 @@ describe('two bots over a real server', () => {
     b.close();
   }, 30000);
 
+  it('fires the chicken gun: an egg hatches a chicken both spies can see (playtest 2)', async () => {
+    const a = new Bot(url);
+    const b = new Bot(url);
+    await Promise.all([a.connect(), b.connect()]);
+    a.send({ t: 'createMatch', avatar: 'walther', solo: false, seed: 1234, itemSeed: 99 });
+    const lobby = await a.waitFor('lobbyState');
+    b.send({ t: 'joinMatch', code: lobby.code, avatar: 'ginger' });
+    await b.waitFor('lobbyState', (l) => l.players.length === 2);
+    a.send({ t: 'ready' });
+    b.send({ t: 'ready' });
+    const start = await a.waitFor('matchStart');
+    await Promise.all([a.waitFor('snapshot'), b.waitFor('snapshot')]);
+    const building = generateBuilding(start.seed);
+    const r = building.rooms[1]!.bounds;
+    const cz = (r.min.z + r.max.z) / 2;
+    a.send({ t: 'debugTeleport', pos: { x: r.min.x + 1.5, y: r.min.y, z: cz } });
+    b.send({ t: 'debugTeleport', pos: { x: r.max.x - 1.5, y: r.min.y, z: cz } });
+    a.send({ t: 'debugGive', kind: 'chickenGun' });
+    const armed = await a.waitFor('snapshot', (s) =>
+      s.inventory.some((i) => i.kind === 'chickenGun'),
+    );
+    a.send({
+      t: 'action',
+      kind: 'equip',
+      itemId: armed.inventory.find((i) => i.kind === 'chickenGun')!.id,
+    });
+    await a.waitFor('snapshot', (s) => s.others.length === 1 && s.me.equipped !== null);
+    const target = a.snapshot!.others[0]!.pos;
+    const yaw = Math.atan2(-(target.x - a.state!.pos.x), -(target.z - a.state!.pos.z));
+    await a.move(2, { yaw, buttons: BUTTON.fire });
+    await a.move(2, { yaw, buttons: 0 });
+    const seen = await b.waitFor('snapshot', (s) => s.chickens.length === 1, 5000);
+    expect(seen.me.hp).toBe(100);
+    await a.waitFor('snapshot', (s) => s.chickens.length === 1);
+    a.close();
+    b.close();
+  }, 30000);
+
   it('escapes in the helicopter with all four mcguffins, then both get a rematch', async () => {
     const a = new Bot(url);
     const b = new Bot(url);

@@ -6,7 +6,7 @@ import type { TrapKind } from '../content/traps.ts';
 import type { InputCommand, MoverState } from '../sim/movement.ts';
 import type { Vec3 } from '../util/math.ts';
 
-export const PROTOCOL_VERSION = 12;
+export const PROTOCOL_VERSION = 13;
 
 // ---- Client to server ----
 
@@ -147,7 +147,9 @@ export type SoundKind =
   | 'snap'
   | 'beep'
   | 'explosion'
-  | 'extinguisher';
+  | 'extinguisher'
+  | 'cluck'
+  | 'fart';
 
 export type GameEvent =
   | { t: 'message'; text: string }
@@ -211,8 +213,20 @@ export interface EntityState {
   /** Seconds left on each status effect, for showing fire, stun and so on. */
   effects: EffectTimes;
 }
-export type ExplosionKind = 'propane' | 'mine' | 'rocket';
-export type ProjectileKind = 'rocket';
+export type ExplosionKind = 'propane' | 'mine' | 'rocket' | 'chicken';
+export type ProjectileKind = 'rocket' | 'web' | 'egg';
+export type HazardKind = 'web' | 'gas';
+export interface HazardState {
+  id: number;
+  kind: HazardKind;
+  pos: Vec3;
+  radius: number;
+}
+export interface ChickenState {
+  id: number;
+  pos: Vec3;
+  yaw: number;
+}
 export interface ProjectileState {
   id: number;
   kind: ProjectileKind;
@@ -248,8 +262,12 @@ export interface SnapshotMsg {
   openContainers: OpenContainerState[];
   /** Where each mcguffin is, for the map. The opponent's position is never given. */
   mcguffins: McguffinState[];
-  /** Things in flight in rooms you can see (rockets). */
+  /** Things in flight in rooms you can see (rockets, webs, eggs). */
   projectiles: ProjectileState[];
+  /** Web patches and gas clouds in rooms you can see. */
+  hazards: HazardState[];
+  /** Chickens running around rooms you can see. */
+  chickens: ChickenState[];
   /** Seconds left on the match timer, or null when there is none. */
   timeLeft: number | null;
 }

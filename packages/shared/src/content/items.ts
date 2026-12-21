@@ -22,6 +22,11 @@ export const ITEMS = {
   flamethrower: { name: 'Flamethrower', uses: 60, color: 0x9a3a10 },
   blowgun: { name: 'Poison blowgun', uses: 6, color: 0x6a8a3a },
   rpg: { name: 'RPG', uses: 2, color: 0x4a5a2a },
+  webShooter: { name: 'Web shooter', uses: 4, color: 0xe8e8f0 },
+  fartGun: { name: 'Fart gun', uses: 6, color: 0x8aa040 },
+  chickenGun: { name: 'Chicken gun', uses: 6, color: 0xf0e0b0 },
+  /** What is left of a chicken you shot. E eats it: health back and poison gone. */
+  cookedChicken: { name: 'Cooked chicken', color: 0xc08040 },
   /** Reloads the gun you are holding when it runs dry. */
   ammo: { name: 'Ammo box', color: 0x4a6b30 },
   // Trap components.
@@ -82,6 +87,9 @@ export const ITEM_SPAWNS: { kind: ItemKind; count: number }[] = [
   { kind: 'flamethrower', count: 2 },
   { kind: 'blowgun', count: 2 },
   { kind: 'rpg', count: 1 },
+  { kind: 'webShooter', count: 2 },
+  { kind: 'fartGun', count: 2 },
+  { kind: 'chickenGun', count: 2 },
   { kind: 'ammo', count: 10 },
   { kind: 'string', count: 3 },
   { kind: 'springSnap', count: 3 },
