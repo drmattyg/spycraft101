@@ -3,6 +3,7 @@ import { startServer, type RunningServer } from '@spycraft/server';
 import {
   BUILDING_WIDTH,
   BUTTON,
+  ITEMS,
   MCGUFFINS,
   MatchSim,
   ROOF_Y,
@@ -169,6 +170,59 @@ describe('two bots over a real server', () => {
       (s) => s.busy === null && s.events.some((e) => e.t === 'message'),
       TUNING.items.kickTime * 1000 + 3000,
     );
+    a.close();
+  });
+
+  it('picks a locked door with a lockpick (M2)', async () => {
+    // Seeds where the spawn room's first door starts unlocked.
+    let seed = 0;
+    for (;;) {
+      seed++;
+      const sim = new MatchSim(seed, seed);
+      const door = doorsOfRoom(sim.building, roomAt(sim.building.spawns[0]!))[0];
+      if (door && !sim.doors[door.id]!.locked) break;
+    }
+    const a = new Bot(url);
+    await a.connect();
+    a.send({ t: 'createMatch', avatar: 'walther', solo: true, seed, itemSeed: seed });
+    await a.waitFor('lobbyState');
+    a.send({ t: 'ready' });
+    const start = await a.waitFor('matchStart');
+    await a.waitFor('snapshot');
+    a.send({ t: 'debugGive', kind: 'key' });
+    a.send({ t: 'debugGive', kind: 'lockpick' });
+    await a.waitFor('snapshot', (s) => s.inventory.length >= 2);
+    const building = generateBuilding(start.seed);
+    const home = roomAt(a.state!.pos);
+    const door = doorsOfRoom(building, home)[0]!;
+    const rb = building.rooms[home]!.bounds;
+    const dc = {
+      x: (door.box.min.x + door.box.max.x) / 2,
+      z: (door.box.min.z + door.box.max.z) / 2,
+    };
+    const rc = { x: (rb.min.x + rb.max.x) / 2, z: (rb.min.z + rb.max.z) / 2 };
+    const inward =
+      door.along === 'x'
+        ? { x: 0, z: Math.sign(rc.z - dc.z) }
+        : { x: Math.sign(rc.x - dc.x), z: 0 };
+    await a.walkTo(rc.x, rc.z, 0.4);
+    await a.walkTo(dc.x + inward.x * 1.2, dc.z + inward.z * 1.2, 0.2);
+    await a.face(dc.x, dc.z);
+    a.send({ t: 'action', kind: 'useKey' });
+    await a.waitFor('snapshot', (s) => s.doors.some((d) => d.id === door.id && d.locked));
+    // With a lockpick, E starts picking instead of kicking.
+    a.send({ t: 'action', kind: 'use' });
+    await a.pickLock();
+    // (waitFor also searches earlier snapshots, so wait for the pick's own message.)
+    const done = await a.waitFor('snapshot', (s) =>
+      s.events.some((e) => e.t === 'message' && e.text.includes('lock gives')),
+    );
+    expect(done.busy).toBeNull();
+    expect(done.doors.find((d) => d.id === door.id)).toMatchObject({
+      locked: false,
+      broken: false,
+    });
+    expect(done.inventory.find((i) => i.kind === 'lockpick')!.uses).toBe(ITEMS.lockpick.uses! - 1);
     a.close();
   });
 

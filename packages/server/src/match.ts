@@ -124,6 +124,10 @@ export class Match {
         return sim.cancelPlacement(id);
       case 'useScanner':
         return sim.useScanner(id);
+      case 'pickPress':
+        return sim.pickPress(id, msg.time ?? -1);
+      case 'cancelBusy':
+        return sim.cancelBusy(id);
     }
   }
 

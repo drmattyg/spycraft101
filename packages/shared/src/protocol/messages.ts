@@ -5,7 +5,7 @@ import type { TrapKind } from '../content/traps.ts';
 import type { InputCommand, MoverState } from '../sim/movement.ts';
 import type { Vec3 } from '../util/math.ts';
 
-export const PROTOCOL_VERSION = 7;
+export const PROTOCOL_VERSION = 8;
 
 // ---- Client to server ----
 
@@ -40,7 +40,15 @@ export interface InputMsg {
 }
 /** Discrete requests. The server decides what they hit, from its own copy of your position and aim. */
 export type ActionKind =
-  'use' | 'useKey' | 'equip' | 'craft' | 'placeTrap' | 'cancelPlacement' | 'useScanner';
+  | 'use'
+  | 'useKey'
+  | 'equip'
+  | 'craft'
+  | 'placeTrap'
+  | 'cancelPlacement'
+  | 'useScanner'
+  | 'pickPress'
+  | 'cancelBusy';
 export interface ActionMsg {
   t: 'action';
   kind: ActionKind;
@@ -48,6 +56,8 @@ export interface ActionMsg {
   itemId?: number | null;
   /** For craft: the recipe id. */
   recipe?: string;
+  /** For pickPress: seconds since picking started, by your clock. */
+  time?: number;
 }
 /** Test servers only: puts an item in your bag. */
 export interface DebugGiveMsg {
@@ -164,7 +174,7 @@ export interface SelfStatus {
   placing: { itemId: number; door: number } | null;
 }
 
-export type BusyKind = 'search' | 'safe' | 'kick' | 'arm';
+export type BusyKind = 'search' | 'kick' | 'arm' | 'pick';
 
 /** A trap you know about: your own, or one your scanner revealed. */
 export interface TrapState {
@@ -198,7 +208,12 @@ export interface SnapshotMsg {
   /** Items on the floor in rooms you can see. */
   floorItems: FloorItemState[];
   /** A timed action in progress, if any. */
-  busy: { kind: BusyKind; progress: number } | null;
+  busy: {
+    kind: BusyKind;
+    progress: number;
+    /** While picking a lock: the rings, how many are set, and seconds since you started. */
+    pick?: { rings: { phase: number; speed: number }[]; done: number; elapsed: number };
+  } | null;
   /** Things that happened to you since the last snapshot. */
   events: GameEvent[];
   me: SelfStatus;

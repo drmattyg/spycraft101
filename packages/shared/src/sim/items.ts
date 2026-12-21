@@ -41,8 +41,11 @@ export function placeItems(b: Building, secretSeed: number): ItemLayout {
   for (const { kind, count } of ITEM_SPAWNS) {
     for (let i = 0; i < count; i++) {
       const item = makeItem(nextItemId++, kind);
-      if (hiding.length && rng.chance(TUNING.items.containerChance)) {
-        const f = rng.pick(hiding);
+      // A lockpick locked in a safe would be no use to anyone.
+      const spots =
+        kind === 'lockpick' ? hiding.filter((f) => FURNITURE[f.kind].container !== 'safe') : hiding;
+      if (spots.length && rng.chance(TUNING.items.containerChance)) {
+        const f = rng.pick(spots);
         containers.set(f.id, [...(containers.get(f.id) ?? []), item]);
         continue;
       }

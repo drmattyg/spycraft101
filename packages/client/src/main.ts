@@ -15,6 +15,7 @@ import {
   WEAPONS,
   findFurniture,
   missingFor,
+  ringAngle,
   trapOfItem,
   weaponOfItem,
   findTarget,
@@ -24,6 +25,7 @@ import {
   type AvatarId,
   type BoxCollisionWorld,
   type Building,
+  type ClientMessage,
   type DoorState,
   type EntityState,
   type FloorItemState,
@@ -80,6 +82,8 @@ const debug: DebugState = {
 (window as unknown as { __spycraft: DebugState }).__spycraft = debug;
 
 const socket = new GameSocket();
+// Lets smoke tests send test-server messages (debugGive); a normal server ignores them.
+(window as unknown as { __send: (m: ClientMessage) => void }).__send = (m) => socket.send(m);
 const input = new InputController(canvas);
 const sfx = new SoundBoard();
 if (input.touch) {
@@ -209,6 +213,8 @@ let me: SelfStatus = {
   placing: null,
 };
 let traps: TrapState[] = [];
+/** Local clock time (ms) the current lock picking started, or null. */
+let pickStart: number | null = null;
 let timeLeft: number | null = null;
 /** Trap item T places next; falls back to the first trap in your bag. */
 let selectedTrap: number | null = null;
@@ -299,6 +305,11 @@ function onSnapshot(s: SnapshotMsg): void {
   inventory = s.inventory;
   floorItems = s.floorItems;
   busy = s.busy;
+  if (busy?.pick) {
+    if (pickStart === null) pickStart = performance.now() - busy.pick.elapsed * 1000;
+  } else {
+    pickStart = null;
+  }
   me = s.me;
   bags = s.bags;
   traps = s.traps;
@@ -530,16 +541,23 @@ function promptFor(b: Building, mover: MoverState): string {
   }
   if (t.kind === 'furniture') {
     const name = FURNITURE[t.furniture.kind].name.toLowerCase();
+    const pick = inventory.some((i) => i.kind === 'lockpick');
+    if (t.furniture.kind === 'painting' && !pick)
+      return 'Wall safe behind the painting: needs a lockpick';
     const what =
       t.furniture.kind === 'painting'
-        ? 'open the wall safe behind the painting'
+        ? 'pick the wall safe behind the painting'
         : `search the ${name}`;
     return `[E] ${what}${searchedEmpty.has(t.furniture.id) ? ' (empty last time)' : ''}`;
   }
   const d = doorStates[t.door.id];
   if (d?.broken) return 'Smashed door';
   const key = hasKey && !d?.open ? `  [F] ${d?.locked ? 'unlock' : 'lock'} with key` : '';
-  if (d?.locked) return `[E] kick the locked door (loud)${key}`;
+  if (d?.locked) {
+    const pick = inventory.some((i) => i.kind === 'lockpick');
+    if (pick) return `[E] pick the lock (quiet)${hasKey ? key : '  [F] kick it (loud)'}`;
+    return `[E] kick the locked door (loud)${key}`;
+  }
   const ti = trapItem();
   const rig = ti && trapOfItem(ti.kind) === 'doorGun' && !d?.open ? '  [T] rig the door gun' : '';
   return `[E] ${d?.open ? 'close' : 'open'} door${key}${rig}`;
@@ -585,6 +603,44 @@ function toggleHelp(): void {
     'Find the four mcguffins on floors 2 and 3, then climb to the roof and step onto the helipad.',
   );
   helpPanel.replaceChildren(cell('h2', 'Controls  (H to close)'), goal, table);
+}
+
+const pickCanvas = Object.assign(document.createElement('canvas'), {
+  id: 'pick',
+  width: 220,
+  height: 220,
+});
+pickCanvas.hidden = true;
+document.body.append(pickCanvas);
+
+/** The lockpick: spinning rings, a pin at the top; set each ring when its notch reaches the pin. */
+function drawPick(now: number): void {
+  const pick = busy?.pick;
+  pickCanvas.hidden = !pick || pickStart === null;
+  if (!pick || pickStart === null) return;
+  const c = pickCanvas.getContext('2d')!;
+  const t = (now - pickStart) / 1000;
+  const W = pickCanvas.width;
+  c.clearRect(0, 0, W, W);
+  c.fillStyle = 'rgba(10,10,16,0.85)';
+  c.beginPath();
+  c.arc(W / 2, W / 2, W / 2, 0, Math.PI * 2);
+  c.fill();
+  const notch = TUNING.lockpick.notchWidth;
+  pick.rings.forEach((r, i) => {
+    const radius = 26 + i * 20;
+    const set = i < pick.done;
+    const angle = set ? 0 : ringAngle(r, t);
+    c.lineWidth = 12;
+    c.strokeStyle = set ? '#4caf50' : i === pick.done ? '#c9a227' : '#6a6a70';
+    // Canvas angle 0 points right; the pin is straight up.
+    const a = angle - Math.PI / 2;
+    c.beginPath();
+    c.arc(W / 2, W / 2, radius, a + notch / 2, a - notch / 2 + Math.PI * 2);
+    c.stroke();
+  });
+  c.fillStyle = '#ff6b5b';
+  c.fillRect(W / 2 - 3, 2, 6, 26 + pick.rings.length * 20 - 8);
 }
 
 const craftPanel = document.createElement('div');
@@ -671,15 +727,22 @@ function touchLabels(text: string): string {
 
 const BUSY_TEXT = {
   kick: 'Kicking',
-  safe: 'Cracking the safe',
   search: 'Searching',
   arm: 'Arming the trap (hold still)',
+  pick: 'Picking the lock',
 };
 
 function frame(now: number): void {
   const dt = Math.min(now - lastFrame, 250);
   lastFrame = now;
   for (const p of input.poll(dt / 1000)) {
+    if (busy?.pick && pickStart !== null && p === 'use') {
+      const time = (performance.now() - pickStart) / 1000;
+      socket.send({ t: 'action', kind: 'pickPress', time });
+      sfx.play('click');
+      continue;
+    }
+    if (busy && p === 'cancel') socket.send({ t: 'action', kind: 'cancelBusy' });
     if (p === 'use' && debug.phase === 'ended') {
       ui.querySelector<HTMLButtonElement>('#rematch')?.click();
       continue;
@@ -780,13 +843,16 @@ function frame(now: number): void {
     `${roomLabel(b, room)}  ping ${ping}ms${lag}${clock}${pad}\n` +
     `Mcguffins ${got}/${MCGUFFINS.length}${got === MCGUFFINS.length ? '  Get to the helicopter on the roof!' : ''}\n` +
     `HP ${me.hp}${me.snared > 0 ? '  SNARED' : ''}   ${WEAPONS[held].name}${ammo}${input.touch ? '' : '   [1-5/Q switch]'}\n${inventoryLine()}`;
-  const label = busy
-    ? `${BUSY_TEXT[busy.kind]}… ${Math.round(busy.progress * 100)}%`
-    : promptFor(b, { ...mover, yaw: input.actions.yaw, pitch: input.actions.pitch });
+  const label = busy?.pick
+    ? `[E] when the gap in the gold ring reaches the pin   ${busy.pick.done}/${busy.pick.rings.length}   [X] stop`
+    : busy
+      ? `${BUSY_TEXT[busy.kind]}… ${Math.round(busy.progress * 100)}%`
+      : promptFor(b, { ...mover, yaw: input.actions.yaw, pitch: input.actions.pitch });
   const shown = input.touch ? touchLabels(label) : label;
   if (prompt.textContent !== shown) prompt.textContent = shown;
   prompt.style.setProperty('--progress', busy ? String(busy.progress) : '0');
   prompt.classList.toggle('busy', !!busy);
+  prompt.classList.toggle('picking', !!busy?.pick);
   if (map?.open) map.draw(mover.pos, input.actions.yaw, room);
 
   // Opponents, drawn slightly in the past between two snapshots.
@@ -805,6 +871,7 @@ function frame(now: number): void {
   }
   scene?.setBags(bags);
   scene?.setTraps(traps);
+  drawPick(now);
   drawCraft();
   scene?.setViewModel(heldKind());
   crosshair.hidden = debug.phase !== 'playing';

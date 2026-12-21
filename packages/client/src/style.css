@@ -161,6 +161,12 @@ input {
     rgba(0, 0, 0, 0.5) calc(var(--progress) * 100%)
   );
 }
+#prompt.busy.picking {
+  /* Above the lockpick dial; the time limit fills the bar. */
+  top: calc(50% - 150px);
+  width: 600px;
+  margin-left: -300px;
+}
 #feed {
   position: fixed;
   left: 10px;
@@ -374,4 +380,12 @@ body.touch .panel button {
     text-align: center;
     padding: 20px;
   }
+}
+#pick {
+  position: fixed;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+  z-index: 4;
 }

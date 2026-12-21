@@ -20,7 +20,7 @@ export default defineConfig({
     command: 'node packages/server/dist/main.js',
     cwd: '../..',
     url: `http://localhost:${port}/healthz`,
-    env: { PORT: String(port), BUILD_ID: 'smoke' },
+    env: { PORT: String(port), BUILD_ID: 'smoke', TEST_MODE: '1' },
     reuseExistingServer: false,
   },
 });
