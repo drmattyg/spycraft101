@@ -64,3 +64,5 @@ Small choices made by build agents without asking Matt. One line each: date, cho
 - 2026-12-21: Lockpick presses carry the client's own time since picking started; the server checks the notch at that time and rejects times ahead of its clock by more than 0.35 s. This keeps it fair on a laggy link. A hacked client could cheat it; acceptable for a friends game.
 - 2026-12-21: Wall safes now need the lockpick (the M1 3 s safe wait is gone).
 - 2026-12-21: The smoke-test server runs with TEST_MODE=1 (fixed seeds, debug items) so the browser test can give itself a lockpick. Render never sets it.
+- 2026-12-21: Phase 2.2 disarming: R (controller right-stick click, touch SNIP) with snippers checks the door you face, or the rug you look down at, using the lockpick ring game (3 rings). You learn whether a trap was there only at the end. Unlike lockpicking, one miss ends it and sets the trap off on you. Each attempt (success or miss) spends one of the snippers' 3 uses; stopping with X spends none. 3 snippers spawn.
+- 2026-12-21: A disarmed trap goes into your bag as a ready-to-place trap (if there is room), so you can turn the opponent's trap on them.

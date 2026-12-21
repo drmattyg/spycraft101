@@ -79,6 +79,7 @@ export function decodeClientMessage(data: string): ClientMessage | null {
         raw.kind === 'use' ||
         raw.kind === 'useKey' ||
         raw.kind === 'useScanner' ||
+        raw.kind === 'disarm' ||
         raw.kind === 'cancelPlacement' ||
         raw.kind === 'cancelBusy'
       ) {

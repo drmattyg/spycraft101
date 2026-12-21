@@ -5,7 +5,7 @@ import type { TrapKind } from '../content/traps.ts';
 import type { InputCommand, MoverState } from '../sim/movement.ts';
 import type { Vec3 } from '../util/math.ts';
 
-export const PROTOCOL_VERSION = 8;
+export const PROTOCOL_VERSION = 9;
 
 // ---- Client to server ----
 
@@ -47,6 +47,7 @@ export type ActionKind =
   | 'placeTrap'
   | 'cancelPlacement'
   | 'useScanner'
+  | 'disarm'
   | 'pickPress'
   | 'cancelBusy';
 export interface ActionMsg {
@@ -174,7 +175,7 @@ export interface SelfStatus {
   placing: { itemId: number; door: number } | null;
 }
 
-export type BusyKind = 'search' | 'kick' | 'arm' | 'pick';
+export type BusyKind = 'search' | 'kick' | 'arm' | 'pick' | 'disarm';
 
 /** A trap you know about: your own, or one your scanner revealed. */
 export interface TrapState {
