@@ -6,6 +6,7 @@ import type {
   McguffinState,
   ExplosionKind,
   ProjectileKind,
+  HazardKind,
   BusyKind,
   DoorState,
   EndReason,
@@ -333,7 +334,7 @@ export class MatchSim {
       const v = w.projectile.speed;
       this.projectiles.push({
         id: this.nextItemId++,
-        kind: 'rocket',
+        kind: w.projectile.kind,
         weapon: kind,
         owner: p.id,
         pos: { ...origin },
@@ -376,15 +377,186 @@ export class MatchSim {
           victim = q;
         }
       }
+      const chicken = this.chickenOnRay(origin, d, end);
+      if (chicken) {
+        end = chicken.t;
+        victim = null;
+        this.popChicken(chicken.c, p.id);
+      }
       if (victim) hits.set(victim, (hits.get(victim) ?? 0) + damageAt(w, end));
       const to = { x: origin.x + d.x * end, y: origin.y + d.y * end, z: origin.z + d.z * end };
+      if (w.cloud && i === 0) {
+        const back = Math.max(0, end - 0.3);
+        this.addHazard('gas', p.id, {
+          x: origin.x + d.x * back,
+          y: p.state.pos.y,
+          z: origin.z + d.z * back,
+        });
+      }
       if (i === 0 || victim) this.showShot(p, kind, origin, to);
     }
     this.noise(p, 'gunshot', shooterRoom, w.noiseRooms);
+    if (w.cloud) this.noise(p, 'fart', shooterRoom, w.noiseRooms);
     for (const [q, amount] of hits) {
-      this.damage(q, amount, p);
+      if (amount > 0) this.damage(q, amount, p);
       if (w.onHit && !q.dead) this.applyEffect(q.id, w.onHit.effect, p.id, w.onHit.seconds);
     }
+  }
+
+  /** What a projectile does where it lands. */
+  private land(pr: MatchSim['projectiles'][number], victim: SimPlayer | null): void {
+    const w: WeaponDef = WEAPONS[pr.weapon];
+    if (pr.kind === 'rocket') {
+      return this.blast(pr.pos, roomAt(pr.pos), {
+        radius: w.projectile!.blastRadius,
+        damage: w.damage,
+        effect: w.onHit ?? null,
+        owner: pr.owner,
+        kind: 'rocket',
+      });
+    }
+    if (pr.kind === 'web') {
+      if (victim && w.onHit)
+        return this.applyEffect(victim.id, w.onHit.effect, pr.owner, w.onHit.seconds);
+      return this.addHazard('web', pr.owner, pr.pos);
+    }
+    // An egg: a chicken hatches where it lands (at the feet of whoever it hit).
+    this.hatch(victim ? victim.state.pos : pr.pos);
+  }
+
+  // ---- Hazards and chickens ----
+
+  private addHazard(kind: HazardKind, owner: string, at: Vec3): void {
+    const H = TUNING.hazards;
+    const room = roomAt(at);
+    if (room < 0) return;
+    const seconds = kind === 'web' ? H.webSeconds : H.gasSeconds;
+    this.hazards.push({
+      id: this.nextItemId++,
+      kind,
+      owner,
+      pos: { ...at },
+      radius: kind === 'web' ? H.webRadius : H.gasRadius,
+      room,
+      untilTick: this.tick + Math.round(seconds * TUNING.net.tickHz),
+      hit: new Set(),
+    });
+  }
+
+  /** Webs stick the first spy to touch them, then are gone; gas makes everyone inside woozy. */
+  private stepHazards(): void {
+    for (const h of [...this.hazards]) {
+      if (this.tick >= h.untilTick) {
+        this.hazards = this.hazards.filter((x) => x !== h);
+        continue;
+      }
+      for (const q of this.players.values()) {
+        if (q.dead || roomAt(q.state.pos) !== h.room) continue;
+        const d = Math.hypot(q.state.pos.x - h.pos.x, q.state.pos.z - h.pos.z);
+        if (d > h.radius + TUNING.player.radius) continue;
+        if (h.kind === 'web') {
+          if (Math.abs(h.pos.y - q.state.pos.y) > TUNING.player.height + 0.2) continue;
+          this.applyEffect(q.id, 'webbed', h.owner);
+          this.hazards = this.hazards.filter((x) => x !== h);
+          break;
+        }
+        if (h.hit.has(q.id)) continue;
+        h.hit.add(q.id);
+        this.applyEffect(q.id, 'woozy', h.owner);
+      }
+    }
+  }
+
+  private hatch(at: Vec3): void {
+    const C = TUNING.critters;
+    const room = roomAt(at);
+    const r = this.building.rooms[room];
+    if (!r) return;
+    if (this.chickens.length >= C.maxChickens) this.chickens.shift();
+    const m = 0.4;
+    const pos = {
+      x: Math.min(r.bounds.max.x - m, Math.max(r.bounds.min.x + m, at.x)),
+      y: r.bounds.min.y,
+      z: Math.min(r.bounds.max.z - m, Math.max(r.bounds.min.z + m, at.z)),
+    };
+    this.chickens.push({
+      id: this.nextItemId++,
+      pos,
+      yaw: this.rng.next() * Math.PI * 2 - Math.PI,
+      room,
+      dieTick: this.tick + Math.round(C.chickenLifeSeconds * TUNING.net.tickHz),
+    });
+    for (const q of this.players.values()) {
+      if (this.roomDistance(room, roomAt(q.state.pos)) <= 1)
+        q.events.push({ t: 'sound', sound: 'cluck', room });
+    }
+  }
+
+  /** Chickens wander their room, turning at random and away from walls and furniture. */
+  private stepChickens(): void {
+    const C = TUNING.critters;
+    const step = C.chickenSpeed / TUNING.net.tickHz;
+    for (const c of [...this.chickens]) {
+      if (this.tick >= c.dieTick) {
+        this.chickens = this.chickens.filter((x) => x !== c);
+        continue;
+      }
+      if (this.rng.chance(C.chickenTurnChance))
+        c.yaw = wrapAngle(c.yaw + (this.rng.next() - 0.5) * 2);
+      const f = forwardOf(c.yaw);
+      const next = { x: c.pos.x + f.x * step, y: c.pos.y, z: c.pos.z + f.z * step };
+      const b = this.building.rooms[c.room]!.bounds;
+      const m = C.chickenRadius + 0.1;
+      const inside =
+        next.x > b.min.x + m &&
+        next.x < b.max.x - m &&
+        next.z > b.min.z + m &&
+        next.z < b.max.z - m;
+      if (!inside || this.collision.overlap(next, C.chickenRadius, C.chickenHeight)) {
+        c.yaw = wrapAngle(c.yaw + Math.PI + (this.rng.next() - 0.5));
+        continue;
+      }
+      c.pos = next;
+    }
+  }
+
+  private chickenOnRay(
+    origin: Vec3,
+    dir: Vec3,
+    maxDist: number,
+  ): { c: MatchSim['chickens'][number]; t: number } | null {
+    const C = TUNING.critters;
+    let best: { c: MatchSim['chickens'][number]; t: number } | null = null;
+    for (const c of this.chickens) {
+      const t = rayHitsCylinder3(origin, dir, c.pos, C.chickenRadius, C.chickenHeight);
+      if (t !== null && t < maxDist && (!best || t < best.t)) best = { c, t };
+    }
+    return best;
+  }
+
+  /** A shot chicken pops: a little blast, and a cooked chicken lands where it stood. */
+  private popChicken(c: MatchSim['chickens'][number], by: string): void {
+    const C = TUNING.critters;
+    this.chickens = this.chickens.filter((x) => x !== c);
+    this.floorItems.push({
+      item: makeItem(this.nextItemId++, 'cookedChicken'),
+      pos: { ...c.pos },
+      room: c.room,
+    });
+    this.blast({ ...c.pos, y: c.pos.y + 0.3 }, c.room, {
+      radius: C.chickenBlastRadius,
+      damage: C.chickenBlastDamage,
+      effect: null,
+      owner: by,
+      kind: 'chicken',
+    });
+  }
+
+  private eat(p: SimPlayer): void {
+    const heal = TUNING.critters.cookedChickenHeal;
+    p.hp = Math.min(TUNING.combat.maxHp, p.hp + heal);
+    p.effects.poisoned.until = 0;
+    this.tell(p, `Delicious. +${heal} HP${p.hp === TUNING.combat.maxHp ? ' (full health)' : ''}.`);
   }
 
   /** Rockets fly each tick and blow up on the first wall, floor or spy they meet. */
@@ -397,12 +569,14 @@ export class MatchSim {
       const wall = this.collision.raycast(pr.pos, dir, len);
       let end = wall ? wall.distance : len;
       let hit = !!wall;
+      let victim: SimPlayer | null = null;
       for (const q of this.players.values()) {
         if (q.dead || q.id === pr.owner) continue;
         const t = rayHitsCylinder3(pr.pos, dir, q.state.pos);
         if (t !== null && t <= end) {
           end = t;
           hit = true;
+          victim = q;
         }
       }
       // Stop just short of the wall so the blast lands in the right room.
@@ -414,14 +588,7 @@ export class MatchSim {
       };
       if (hit || this.tick >= pr.dieTick) {
         this.projectiles = this.projectiles.filter((x) => x !== pr);
-        const w: WeaponDef = WEAPONS[pr.weapon];
-        this.blast(pr.pos, roomAt(pr.pos), {
-          radius: w.projectile!.blastRadius,
-          damage: w.damage,
-          effect: w.onHit ?? null,
-          owner: pr.owner,
-          kind: 'rocket',
-        });
+        this.land(pr, victim);
       }
     }
   }
@@ -602,7 +769,23 @@ export class MatchSim {
 
   // ---- Actions ----
 
-  /** Rockets in flight. */
+  /** Web patches and gas clouds. */
+  hazards: {
+    id: number;
+    kind: HazardKind;
+    owner: string;
+    pos: Vec3;
+    radius: number;
+    room: number;
+    untilTick: number;
+    /** Gas: players it already made woozy. */
+    hit: Set<string>;
+  }[] = [];
+
+  /** Chickens hatched from the chicken gun's eggs. */
+  chickens: { id: number; pos: Vec3; yaw: number; room: number; dieTick: number }[] = [];
+
+  /** Rockets, webs and eggs in flight. */
   projectiles: {
     id: number;
     kind: ProjectileKind;
@@ -677,6 +860,10 @@ export class MatchSim {
     if (inBox) return this.takeFromContainer(p, inBox.furniture, inBox.id);
     const i = this.floorItems.findIndex((f) => f.item.id === t.itemId);
     if (i < 0) return;
+    if (this.floorItems[i]!.item.kind === 'cookedChicken') {
+      this.floorItems.splice(i, 1);
+      return this.eat(p);
+    }
     if (p.inventory.length >= TUNING.items.bagSize) return this.tell(p, 'Your bag is full.');
     const [taken] = this.floorItems.splice(i, 1);
     this.receive(p, taken!.item);
@@ -839,6 +1026,8 @@ export class MatchSim {
     this.checkSnapTraps();
     this.checkMines();
     this.stepProjectiles();
+    this.stepHazards();
+    this.stepChickens();
     this.checkWin();
   }
 
@@ -1461,6 +1650,12 @@ export class MatchSim {
       projectiles: this.projectiles
         .filter((x) => seen.has(roomAt(x.pos)))
         .map((x) => ({ id: x.id, kind: x.kind, pos: x.pos, vel: x.vel })),
+      hazards: this.hazards
+        .filter((h) => seen.has(h.room))
+        .map((h) => ({ id: h.id, kind: h.kind, pos: h.pos, radius: h.radius })),
+      chickens: this.chickens
+        .filter((c) => seen.has(c.room))
+        .map((c) => ({ id: c.id, pos: c.pos, yaw: c.yaw })),
       timeLeft:
         this.endTick === null ? null : Math.max(0, (this.endTick - this.tick) / TUNING.net.tickHz),
     };

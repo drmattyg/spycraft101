@@ -6,6 +6,7 @@ import { itemModel } from './models.ts';
 import { buildRoomShells, flatLight, MeshSet, roomLight, texturedMaterial } from './rooms.ts';
 import { StaticTexture } from './textures.ts';
 import { Effects } from './effects.ts';
+import { Movers } from './movers.ts';
 import { buildViewModel, FIST_Z, muzzleFlash, type ViewModel } from './viewmodels.ts';
 import {
   type AvatarId,
@@ -86,6 +87,8 @@ export class GameScene {
   private tvStatic = new StaticTexture();
   private lastRender = performance.now();
   private effects = new Effects();
+  /** Rockets, webs, eggs, gas and chickens. */
+  readonly movers = new Movers();
   /** Seconds-ish progress of your own death fall, 0..1. */
   private selfDead = 0;
   private selfIsDead = false;
@@ -132,6 +135,7 @@ export class GameScene {
     this.scene.add(sun);
     this.scene.add(this.camera);
     this.scene.add(this.effects.group);
+    this.scene.add(this.movers.group);
   }
 
   /** Drops everything from the last match, for a rematch on a new building. */
@@ -614,6 +618,7 @@ export class GameScene {
     const dt = Math.min(0.1, (now - this.lastRender) / 1000);
     this.lastRender = now;
     this.animateFurniture(now, dt);
+    this.movers.tick(now);
     this.tvStatic.update(now);
     if (this.rotor) this.rotor.rotation.y = now / 60;
     this.tracers = this.tracers.filter((t) => {
