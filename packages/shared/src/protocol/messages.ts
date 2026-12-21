@@ -6,7 +6,7 @@ import type { TrapKind } from '../content/traps.ts';
 import type { InputCommand, MoverState } from '../sim/movement.ts';
 import type { Vec3 } from '../util/math.ts';
 
-export const PROTOCOL_VERSION = 11;
+export const PROTOCOL_VERSION = 12;
 
 // ---- Client to server ----
 
@@ -211,7 +211,14 @@ export interface EntityState {
   /** Seconds left on each status effect, for showing fire, stun and so on. */
   effects: EffectTimes;
 }
-export type ExplosionKind = 'propane' | 'mine';
+export type ExplosionKind = 'propane' | 'mine' | 'rocket';
+export type ProjectileKind = 'rocket';
+export interface ProjectileState {
+  id: number;
+  kind: ProjectileKind;
+  pos: Vec3;
+  vel: Vec3;
+}
 export interface SnapshotMsg {
   t: 'snapshot';
   tick: number;
@@ -241,6 +248,8 @@ export interface SnapshotMsg {
   openContainers: OpenContainerState[];
   /** Where each mcguffin is, for the map. The opponent's position is never given. */
   mcguffins: McguffinState[];
+  /** Things in flight in rooms you can see (rockets). */
+  projectiles: ProjectileState[];
   /** Seconds left on the match timer, or null when there is none. */
   timeLeft: number | null;
 }
