@@ -294,7 +294,7 @@ function startMatch(seed: number, state: MoverState, ackSeq: number): void {
     className: 'hint',
     textContent: input.touch
       ? 'Left thumb: move. Drag on the right: turn. 🎒 opens your bag. Tap ? for all controls.'
-      : 'Click to look around (or use a controller). Click to fire. WASD move, Space jump, E use/open/take, 1-9 weapons, Tab or I bag and crafting, M map. H for all controls.',
+      : 'Click the game once: then the mouse looks around in every direction and clicks fire. Esc frees the mouse. Keys are listed on the left.',
   });
   document.body.append(hint);
   lastFrame = performance.now();
@@ -746,13 +746,51 @@ function promptFor(b: Building, mover: MoverState): string {
   return `[E] ${d?.open ? 'close' : 'open'} door${key}${rig}${snip}`;
 }
 
+/** Shown when the mouse isn't captured: one click on the game view turns mouse look back on. */
+const lookHint = Object.assign(document.createElement('div'), {
+  id: 'lookhint',
+  textContent: 'Click the game to look around with the mouse',
+  hidden: true,
+});
+document.body.append(lookHint);
+
+/** Always-on key card on a computer (K hides it); H opens the full table. */
+const KEY_CARD: [string, string][] = [
+  ['Mouse', 'look (click once)'],
+  ['Click', 'fire'],
+  ['WASD', 'move'],
+  ['Space', 'jump'],
+  ['E', 'use / open / take'],
+  ['1-9 Q', 'weapons'],
+  ['Tab', 'bag + crafting'],
+  ['T', 'place trap'],
+  ['R', 'disarm (snippers)'],
+  ['F', 'key: lock / unlock'],
+  ['G', 'trap scanner'],
+  ['M', 'map'],
+  ['H', 'all controls'],
+  ['K', 'hide this'],
+];
+let keysShown = localStorage.getItem('spycraft.keys') !== 'off';
+const keyCard = Object.assign(document.createElement('div'), { id: 'keys', hidden: true });
+for (const [k, what] of KEY_CARD) {
+  const row = document.createElement('div');
+  row.append(Object.assign(document.createElement('b'), { textContent: k }), ` ${what}`);
+  keyCard.append(row);
+}
+document.body.append(keyCard);
+function toggleKeys(): void {
+  keysShown = !keysShown;
+  localStorage.setItem('spycraft.keys', keysShown ? 'on' : 'off');
+}
+
 const helpPanel = document.createElement('div');
 helpPanel.id = 'help';
 helpPanel.hidden = true;
 document.body.append(helpPanel);
 const CONTROLS: [string, string, string][] = [
   ['Move', 'WASD / arrows', 'Left stick'],
-  ['Turn', 'Mouse (click to capture) / ← →', 'Right stick'],
+  ['Look', 'Mouse (click the game once; Esc frees it) / ← →', 'Right stick'],
   ['Fire', 'Left click / J / Ctrl', 'ZR or ZL'],
   ['Jump', 'Space', 'B (bottom)'],
   ['Use, open, take, kick', 'E', 'A (right)'],
@@ -765,6 +803,7 @@ const CONTROLS: [string, string, string][] = [
   ['Bag and crafting', 'Tab or I (1-4 crafts a recipe)', '+ (d-pad crafts a recipe)'],
   ['Cancel', 'X / Esc', 'Left stick click'],
   ['Map', 'M', '−'],
+  ['Key card on the left', 'K shows or hides it', ''],
   ['This help', 'H', 'Home'],
 ];
 /** A big ✕ in a panel's corner, easy to hit with a thumb. */
@@ -788,7 +827,7 @@ function closeButton(close: () => void): HTMLButtonElement {
 
 function toggleHelp(): void {
   helpPanel.hidden = !helpPanel.hidden;
-  if (helpPanel.hidden) return;
+  if (helpPanel.hidden) return input.relock();
   if (bag.open) bag.toggle();
   const cell = (tag: string, text: string) =>
     Object.assign(document.createElement(tag), { textContent: text });
@@ -869,7 +908,7 @@ document.body.append(hotbar.root);
 /** Opens or closes the bag, which is also where you craft. */
 function toggleCraft(): void {
   bag.toggle();
-  if (!bag.open) return;
+  if (!bag.open) return input.relock();
   helpPanel.hidden = true;
   document.exitPointerLock?.();
 }
@@ -953,6 +992,7 @@ function frame(now: number): void {
       equipSlot((i + 1) % slots.length);
     }
     if (p === 'map') map?.toggle();
+    if (p === 'keys') toggleKeys();
   }
   acc += dt;
   const cmds: InputCommand[] = [];
@@ -1002,6 +1042,17 @@ function frame(now: number): void {
     hint.remove();
     hint = null;
   }
+  // Desktop: say how to get mouse look back whenever it is off and nothing is open.
+  lookHint.hidden =
+    !!hint ||
+    !!input.touch ||
+    !!input.gamepad ||
+    input.pointerLocked ||
+    debug.phase !== 'playing' ||
+    bag.open ||
+    !helpPanel.hidden ||
+    !!busy?.pick;
+  keyCard.hidden = !!input.touch || debug.phase !== 'playing' || !keysShown;
   const b = building!;
   const room = roomAt(mover.pos);
   if (room >= 0 && room !== ROOF_INDEX) map?.visited.add(room);
@@ -1021,7 +1072,10 @@ function frame(now: number): void {
   const ammo = heldItem?.uses !== undefined ? ` (${heldItem.uses})` : '';
   hud.textContent =
     `${roomLabel(b, room)}  ping ${ping}ms${lag}${clock}${pad}\n` +
-    `Mcguffins ${got}/${MCGUFFINS.length}${got === MCGUFFINS.length ? '  Get to the helicopter on the roof!' : ''}\n` +
+    `Mcguffins ${got}/${MCGUFFINS.length} ${inventory
+      .filter((i) => isMcguffin(i.kind))
+      .map((i) => icon(i.kind))
+      .join('')}${got === MCGUFFINS.length ? '  Get to the helicopter on the roof!' : ''}\n` +
     `HP ${me.hp}${me.snared > 0 ? '  SNARED' : ''}${effectsLine()}   ${icon(heldItem?.kind ?? 'fists')} ${WEAPONS[held].name}${ammo}`;
   const label = busy?.pick
     ? busy.kind === 'disarm'

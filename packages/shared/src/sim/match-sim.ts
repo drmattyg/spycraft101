@@ -1,5 +1,5 @@
 import { FURNITURE } from '../content/furniture.ts';
-import { ITEMS, MCGUFFINS, isMcguffin, type Item } from '../content/items.ts';
+import { ITEMS, MCGUFFINS, isMcguffin, type Item, type ItemKind } from '../content/items.ts';
 import { TUNING } from '../content/tuning.ts';
 import type {
   BagState,
@@ -864,7 +864,7 @@ export class MatchSim {
       this.floorItems.splice(i, 1);
       return this.eat(p);
     }
-    if (p.inventory.length >= TUNING.items.bagSize) return this.tell(p, 'Your bag is full.');
+    if (!this.hasRoom(p, this.floorItems[i]!.item.kind)) return this.tell(p, 'Your bag is full.');
     const [taken] = this.floorItems.splice(i, 1);
     this.receive(p, taken!.item);
   }
@@ -1360,7 +1360,7 @@ export class MatchSim {
     }
     this.traps = this.traps.filter((x) => x !== trap);
     const name = TRAPS[trap.kind].name.toLowerCase();
-    if (p.inventory.length < TUNING.items.bagSize) {
+    if (this.bagCount(p) < TUNING.items.bagSize) {
       p.inventory.push(makeItem(this.nextItemId++, TRAPS[trap.kind].item));
       this.tell(p, `Disarmed a ${name}. It's yours now.`);
     } else {
@@ -1491,11 +1491,20 @@ export class MatchSim {
     );
   }
 
+  /** Items that take up bag room: everything but mcguffins, which always fit. */
+  private bagCount(p: SimPlayer): number {
+    return p.inventory.filter((i) => !isMcguffin(i.kind)).length;
+  }
+
+  private hasRoom(p: SimPlayer, kind: ItemKind): boolean {
+    return isMcguffin(kind) || this.bagCount(p) < TUNING.items.bagSize;
+  }
+
   private takeFromContainer(p: SimPlayer, f: FurnitureInfo, itemId: number): void {
     const items = this.containers.get(f.id) ?? [];
     const i = items.findIndex((x) => x.id === itemId);
     if (i < 0) return;
-    if (p.inventory.length >= TUNING.items.bagSize) return this.tell(p, 'Your bag is full.');
+    if (!this.hasRoom(p, items[i]!.kind)) return this.tell(p, 'Your bag is full.');
     const [taken] = items.splice(i, 1);
     this.receive(p, taken!);
   }
@@ -1522,8 +1531,17 @@ export class MatchSim {
   private lootBag(p: SimPlayer, bagId: number): void {
     const bag = this.bags.find((b) => b.id === bagId);
     if (!bag) return;
-    const space = Math.max(0, TUNING.items.bagSize - p.inventory.length);
-    const taken = bag.items.splice(0, space);
+    // Mcguffins always fit; the rest fill what room is left.
+    let room = TUNING.items.bagSize - this.bagCount(p);
+    const taken: Item[] = [];
+    for (const it of bag.items) {
+      if (isMcguffin(it.kind)) taken.push(it);
+      else if (room > 0) {
+        taken.push(it);
+        room--;
+      }
+    }
+    bag.items = bag.items.filter((it) => !taken.includes(it));
     for (const it of taken) this.receive(p, it, true);
     if (!bag.items.length) this.bags = this.bags.filter((b) => b !== bag);
     this.tell(
