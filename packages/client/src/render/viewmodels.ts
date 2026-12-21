@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { WEAPONS, type WeaponKind } from '@spycraft/shared';
-import { ModelBuilder, type Skin } from './models.ts';
+import { gunModel } from './guns.ts';
+import { at, limb, roundedBox, shaded } from './shapes.ts';
 import { blastTexture } from './effects.ts';
 
 /**
@@ -12,9 +13,6 @@ import { blastTexture } from './effects.ts';
 const SKIN = 0xe0b48c;
 const SLEEVE = 0x15151c;
 const CUFF = 0xf2f2f2;
-const GUNMETAL = 0x2a2c30;
-const BLACK = 0x1a1b1e;
-const WALNUT = 0x5a3a22;
 /** Resting distance of the fists in front of the eye. */
 export const FIST_Z = -0.52;
 
@@ -25,75 +23,53 @@ export interface ViewModel {
   melee: boolean;
 }
 
-function hand(m: ModelBuilder, x: number, y: number, z: number): void {
-  m.c(SKIN, x, y, z, 0.06, 0.075, 0.085);
-  m.c(SKIN, x - 0.035, y + 0.02, z - 0.02, 0.02, 0.025, 0.05);
-  m.c(CUFF, x + 0.005, y - 0.015, z + 0.065, 0.07, 0.07, 0.04);
-  m.c(SLEEVE, x + 0.02, y - 0.04, z + 0.24, 0.095, 0.095, 0.3);
+/** Hand, cuff and sleeve gripping at the origin, sleeve running back toward the camera. */
+function hand(off = false): THREE.Group {
+  const g = new THREE.Group();
+  const s = off ? -1 : 1;
+  // Palm round the grip, curled fingers in front of it, thumb along the side.
+  g.add(at(shaded(roundedBox(0.05, 0.065, 0.06, 0.018), SKIN), 0.002 * s, -0.035, 0.012));
+  g.add(at(shaded(roundedBox(0.046, 0.05, 0.022, 0.009), SKIN), 0, -0.04, -0.026));
+  g.add(at(shaded(roundedBox(0.016, 0.018, 0.045, 0.007), SKIN), -0.026 * s, -0.005, -0.01));
+  // Cuff and sleeve, angled down and back out of view.
+  const arm = new THREE.Group();
+  arm.position.set(0.01 * s, -0.05, 0.04);
+  arm.rotation.x = -1.2;
+  arm.add(shaded(limb(0.03, 0.03, 0.03, 10), CUFF));
+  arm.add(at(shaded(limb(0.036, 0.045, 0.3, 10), SLEEVE), 0, -0.028, 0));
+  g.add(arm);
+  return g;
 }
 
-type Build = (m: ModelBuilder) => { muzzle: THREE.Vector3 | null; at: THREE.Vector3 };
-
-const MODELS: Partial<Record<WeaponKind, Build>> = {
-  handgun: (m) => {
-    m.c(GUNMETAL, 0, 0.05, -0.085, 0.03, 0.036, 0.2);
-    m.c(BLACK, 0, 0.068, -0.085, 0.012, 0.004, 0.19);
-    m.c(BLACK, 0, 0.022, -0.06, 0.028, 0.024, 0.15);
-    m.c(BLACK, 0, 0.004, -0.06, 0.008, 0.012, 0.04);
-    m.c(0x3a2a20, 0, -0.03, 0.0, 0.03, 0.08, 0.05);
-    m.c(0x3a2a20, 0, -0.065, 0.012, 0.03, 0.03, 0.05);
-    hand(m, -0.005, -0.03, 0.005);
-    return { muzzle: new THREE.Vector3(0, 0.05, -0.2), at: new THREE.Vector3(0.15, -0.145, -0.36) };
-  },
-  revolver: (m) => {
-    m.c('metal', 0, 0.06, -0.17, 0.022, 0.024, 0.2);
-    m.c('metal', 0, 0.075, -0.17, 0.006, 0.006, 0.19);
-    m.c(0x45484e, 0, 0.05, -0.04, 0.05, 0.05, 0.065);
-    m.c(0x34363a, 0, 0.05, -0.04, 0.052, 0.012, 0.06);
-    m.c('metal', 0, 0.035, -0.02, 0.026, 0.05, 0.1);
-    m.c('metal', 0, 0.075, 0.02, 0.01, 0.02, 0.02);
-    m.c(WALNUT, 0, -0.025, 0.02, 0.03, 0.08, 0.05);
-    m.c(WALNUT, 0, -0.06, 0.035, 0.032, 0.03, 0.05);
-    hand(m, -0.005, -0.025, 0.025);
-    return {
-      muzzle: new THREE.Vector3(0, 0.06, -0.28),
-      at: new THREE.Vector3(0.15, -0.145, -0.36),
-    };
-  },
-  shotgun: (m) => {
-    m.c(BLACK, 0, 0.04, -0.33, 0.028, 0.028, 0.6);
-    m.c(BLACK, 0, 0.012, -0.28, 0.024, 0.024, 0.48);
-    m.c(WALNUT, 0, 0.012, -0.36, 0.045, 0.045, 0.16);
-    m.c(GUNMETAL, 0, 0.03, -0.02, 0.045, 0.06, 0.14);
-    m.c(WALNUT, 0, 0.0, 0.13, 0.045, 0.07, 0.18);
-    m.c(WALNUT, 0, -0.03, 0.27, 0.045, 0.1, 0.14);
-    m.c(BLACK, 0, -0.01, 0.0, 0.008, 0.02, 0.04);
-    hand(m, 0, -0.035, 0.07);
-    // Left hand on the pump.
-    m.c(SKIN, -0.03, 0.0, -0.36, 0.05, 0.06, 0.09);
-    m.c(SLEEVE, -0.09, -0.1, -0.22, 0.08, 0.08, 0.28);
-    return { muzzle: new THREE.Vector3(0, 0.04, -0.64), at: new THREE.Vector3(0.11, -0.13, -0.3) };
-  },
-  pipe: (m) => {
-    // Held upright, angled over the shoulder by the root's rotation.
-    m.c('metal', 0, 0.28, 0, 0.04, 0.6, 0.04);
-    m.c(0x6a6e74, 0, 0.58, 0, 0.055, 0.05, 0.055);
-    m.c(0x6a6e74, 0, -0.01, 0, 0.05, 0.03, 0.05);
-    m.c(SKIN, 0, 0.06, 0, 0.075, 0.08, 0.07);
-    m.c(CUFF, 0, 0.0, 0.03, 0.075, 0.04, 0.075);
-    return { muzzle: null, at: new THREE.Vector3(0.24, -0.27, -0.45) };
+/** Where each gun sits in view, and how it is turned. Two-handed guns sit more central. */
+const PLACE: Record<string, { at: THREE.Vector3; rot?: THREE.Euler }> = {
+  default: { at: new THREE.Vector3(0.15, -0.145, -0.36) },
+  shotgun: { at: new THREE.Vector3(0.11, -0.13, -0.3) },
+  smg: { at: new THREE.Vector3(0.12, -0.14, -0.3) },
+  flamethrower: { at: new THREE.Vector3(0.12, -0.15, -0.32) },
+  rpg: { at: new THREE.Vector3(0.17, -0.16, -0.36) },
+  blowgun: { at: new THREE.Vector3(0.05, -0.1, -0.2), rot: new THREE.Euler(0.08, 0, 0) },
+  webShooter: { at: new THREE.Vector3(0.16, -0.17, -0.32) },
+  pipe: {
+    at: new THREE.Vector3(0.24, -0.27, -0.45),
+    rot: new THREE.Euler(Math.PI / 2 - 0.5, 0, 0.55),
   },
 };
 
 function fists(): ViewModel {
   const root = new THREE.Group();
   for (const s of [-1, 1]) {
-    const m = new ModelBuilder();
-    m.c(SKIN, 0, 0, 0, 0.075, 0.07, 0.08);
-    m.c(SKIN, 0, 0.02, -0.04, 0.07, 0.03, 0.03);
-    m.c(CUFF, 0, -0.01, 0.06, 0.08, 0.075, 0.04);
-    m.c(SLEEVE, 0, -0.03, 0.11, 0.085, 0.085, 0.06);
-    const g = m.build();
+    const g = new THREE.Group();
+    g.add(shaded(roundedBox(0.075, 0.07, 0.08, 0.022), SKIN));
+    // Knuckles and thumb.
+    g.add(at(shaded(roundedBox(0.07, 0.03, 0.03, 0.012), SKIN), 0, 0.018, -0.04));
+    g.add(at(shaded(roundedBox(0.02, 0.022, 0.05, 0.008), SKIN), -0.035 * s, -0.012, -0.02));
+    const arm = new THREE.Group();
+    arm.position.set(0, -0.015, 0.035);
+    arm.rotation.x = -1.3;
+    arm.add(shaded(limb(0.038, 0.038, 0.03, 10), CUFF));
+    arm.add(at(shaded(limb(0.042, 0.05, 0.3, 10), SLEEVE), 0, -0.028, 0));
+    g.add(arm);
     g.position.set(s * 0.2, -0.17, FIST_Z);
     g.rotation.set(0.15, -s * 0.15, 0);
     g.name = s < 0 ? 'left' : 'right';
@@ -102,33 +78,29 @@ function fists(): ViewModel {
   return { root, muzzle: null, melee: true };
 }
 
-function generic(kind: WeaponKind): Build {
-  const color = WEAPONS[kind].color as Skin;
-  return (m) => {
-    m.c(color, 0, 0.045, -0.12, 0.035, 0.04, 0.26);
-    m.c(color, 0, -0.02, 0.0, 0.03, 0.09, 0.05);
-    hand(m, -0.005, -0.03, 0.005);
-    return {
-      muzzle: new THREE.Vector3(0, 0.045, -0.26),
-      at: new THREE.Vector3(0.15, -0.145, -0.36),
-    };
-  };
-}
-
 export function buildViewModel(kind: WeaponKind): ViewModel {
   if (kind === 'fists') return fists();
-  const m = new ModelBuilder();
-  const { muzzle, at } = (MODELS[kind] ?? generic(kind))(m);
-  const inner = m.build();
-  inner.position.copy(at);
-  if (kind === 'pipe') inner.rotation.set(-0.5, 0, 0.55);
+  const def = WEAPONS[kind] as { color: number; mode: string } | undefined;
+  const gun = gunModel(kind, def?.color);
+  const place = PLACE[kind] ?? PLACE.default!;
+  const inner = new THREE.Group();
+  inner.add(gun.group);
+  // The blowgun is held to the lips with the off hand only.
+  if ((kind as string) !== 'blowgun') gun.group.add(hand());
+  if (gun.support) {
+    const h = hand(true);
+    h.position.copy(gun.support);
+    gun.group.add(h);
+  }
+  inner.position.copy(place.at);
+  if (place.rot) inner.rotation.copy(place.rot);
   inner.updateMatrix();
   const root = new THREE.Group();
   root.add(inner);
   return {
     root,
-    muzzle: muzzle ? muzzle.clone().applyMatrix4(inner.matrix) : null,
-    melee: WEAPONS[kind].mode === 'melee',
+    muzzle: gun.muzzle ? gun.muzzle.clone().applyMatrix4(inner.matrix) : null,
+    melee: def?.mode === 'melee',
   };
 }
 
