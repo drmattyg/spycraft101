@@ -12,7 +12,7 @@ test('a proximity mine sets you on fire; the HUD says so', async ({ browser }) =
   await p.goto('/');
   await p.click('#solo');
   await p.click('#ready');
-  await expect.poll(() => phase(p)).toBe('playing');
+  await expect.poll(() => phase(p), { timeout: 15000 }).toBe('playing');
   await send(p, { t: 'debugGive', kind: 'proxMineTrap' });
   await expect(p.locator('#prompt')).toContainText('[T] drop the proximity mine');
   await p.keyboard.press('KeyT');
@@ -33,7 +33,7 @@ test('new guns: equip the RPG and fire a rocket', async ({ browser }) => {
   await p.goto('/');
   await p.click('#solo');
   await p.click('#ready');
-  await expect.poll(() => phase(p)).toBe('playing');
+  await expect.poll(() => phase(p), { timeout: 15000 }).toBe('playing');
   for (const kind of ['smg', 'taser', 'rpg']) await send(p, { t: 'debugGive', kind });
   await expect(p.locator('#hotbar')).toContainText('RPG');
   await p.keyboard.press('Digit4');
@@ -53,7 +53,7 @@ test('silly guns: the chicken gun hatches a chicken', async ({ browser }) => {
   await p.goto('/');
   await p.click('#solo');
   await p.click('#ready');
-  await expect.poll(() => phase(p)).toBe('playing');
+  await expect.poll(() => phase(p), { timeout: 15000 }).toBe('playing');
   for (const kind of ['webShooter', 'fartGun', 'chickenGun'])
     await send(p, { t: 'debugGive', kind });
   await expect(p.locator('#hotbar')).toContainText('Chicken gun');

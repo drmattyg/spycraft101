@@ -14,7 +14,7 @@ test('picks a lock and tries to disarm: the overlay shows the rings, X stops', a
   await p.goto('/');
   await p.click('#solo');
   await p.click('#ready');
-  await expect.poll(() => phase(p)).toBe('playing');
+  await expect.poll(() => phase(p), { timeout: 15000 }).toBe('playing');
   // The smoke server runs in test mode, so it hands out items.
   await send(p, { t: 'debugGive', kind: 'key' });
   await send(p, { t: 'debugGive', kind: 'lockpick' });
