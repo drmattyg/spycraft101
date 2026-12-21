@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { LitMeshBuilder } from './lit-mesh.ts';
+import { AvatarRig } from './avatars.ts';
 import { buildFurniture, FURNITURE_ANIM, fillTray, type FurnitureView } from './furniture.ts';
 import { itemModel } from './models.ts';
 import { buildRoomShells, flatLight, MeshSet, roomLight, texturedMaterial } from './rooms.ts';
 import { StaticTexture } from './textures.ts';
 import {
-  AVATARS,
+  type AvatarId,
   ROOF_INDEX,
   WEAPONS,
   TUNING,
@@ -58,7 +59,7 @@ export class GameScene {
   readonly renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
   private camera = new THREE.PerspectiveCamera(70, 1, 0.05, 80);
-  private others = new Map<string, THREE.Group>();
+  private others = new Map<string, { rig: AvatarRig; avatar: AvatarId; last: number }>();
   private roomGroups: THREE.Group[] = [];
   private doors: DoorView[] = [];
   private floorItemMeshes = new Map<number, THREE.Group>();
@@ -495,47 +496,26 @@ export class GameScene {
     this.fog.color.setHex(bg);
   }
 
-  private makeAvatar(e: EntityState): THREE.Group {
-    const a = AVATARS[e.avatar];
-    const g = new THREE.Group();
-    const h = TUNING.player.height;
-    const r = TUNING.player.radius;
-    const body = new THREE.Mesh(
-      new THREE.BoxGeometry(r * 2, h, r * 2),
-      new THREE.MeshLambertMaterial({ color: a.color }),
-    );
-    body.position.y = h / 2;
-    // Visor on the front so you can tell which way they face.
-    const visor = new THREE.Mesh(
-      new THREE.BoxGeometry(r * 1.6, 0.18, 0.08),
-      new THREE.MeshBasicMaterial({ color: a.accent }),
-    );
-    visor.position.set(0, TUNING.player.eyeHeight, -r - 0.02);
-    g.add(body, visor);
-    this.scene.add(g);
-    return g;
-  }
-
-  /** Places visible opponents, easing toward their latest snapshot position by factor k. */
-  setOthers(list: EntityState[], k: number): void {
+  /** Places visible opponents and animates them. */
+  setOthers(list: EntityState[]): void {
     const seen = new Set<string>();
+    const now = performance.now();
     for (const e of list) {
       seen.add(e.id);
-      let g = this.others.get(e.id);
-      if (!g) {
-        g = this.makeAvatar(e);
-        g.position.set(e.pos.x, e.pos.y, e.pos.z);
-        this.others.set(e.id, g);
+      let o = this.others.get(e.id);
+      if (!o || o.avatar !== e.avatar) {
+        if (o) this.scene.remove(o.rig.root);
+        o = { rig: new AvatarRig(e.avatar), avatar: e.avatar, last: now };
+        this.scene.add(o.rig.root);
+        this.others.set(e.id, o);
       }
-      g.position.lerp(new THREE.Vector3(e.pos.x, e.pos.y, e.pos.z), k);
-      g.rotation.y = e.yaw;
-      // Dead: lying on the floor.
-      g.rotation.x = e.dead ? -Math.PI / 2 : 0;
-      if (e.dead) g.position.y = e.pos.y + TUNING.player.radius;
+      const dt = Math.min(0.1, (now - o.last) / 1000);
+      o.last = now;
+      o.rig.update(dt, new THREE.Vector3(e.pos.x, e.pos.y, e.pos.z), e.yaw, e.dead, e.weapon);
     }
-    for (const [id, g] of this.others) {
+    for (const [id, o] of this.others) {
       if (!seen.has(id)) {
-        this.scene.remove(g);
+        this.scene.remove(o.rig.root);
         this.others.delete(id);
       }
     }
