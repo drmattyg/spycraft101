@@ -4,6 +4,8 @@ import { TUNING } from '../content/tuning.ts';
 import type {
   BagState,
   McguffinState,
+  ExplosionKind,
+  ProjectileKind,
   BusyKind,
   DoorState,
   EndReason,
@@ -30,7 +32,13 @@ import {
 } from '../world/building.ts';
 import { containerItemSpot } from '../world/containers.ts';
 import { pointInAabb, type BoxCollisionWorld } from '../world/collision.ts';
-import { WEAPONS, damageAt, weaponOfItem, type WeaponKind } from '../content/weapons.ts';
+import {
+  WEAPONS,
+  damageAt,
+  weaponOfItem,
+  type WeaponDef,
+  type WeaponKind,
+} from '../content/weapons.ts';
 import { positionAt, rayHitsCylinder, rayHitsCylinder3 } from './combat.ts';
 import { RECIPES, missingFor } from '../content/recipes.ts';
 import { TRAPS, trapOfItem, type TrapDef, type TrapKind } from '../content/traps.ts';
@@ -292,9 +300,9 @@ export class MatchSim {
 
   private attack(p: SimPlayer, viewTick: number, freshPull: boolean): void {
     const kind = this.heldWeapon(p);
-    const w = WEAPONS[kind];
+    const w: WeaponDef = WEAPONS[kind];
     const item = p.inventory.find((i) => i.id === p.equipped);
-    if (w.mode === 'hitscan' && item) {
+    if (w.mode !== 'melee' && item) {
       if ((item.uses ?? 0) <= 0) {
         const box = p.inventory.find((i) => i.kind === 'ammo');
         if (box) {
@@ -319,6 +327,22 @@ export class MatchSim {
       .map((q) => ({ q, pos: positionAt(q.history, at) ?? q.state.pos }));
     const origin = { ...p.state.pos, y: p.state.pos.y + TUNING.combat.rayHeight };
     const shooterRoom = roomAt(p.state.pos);
+
+    if (w.projectile) {
+      const d = lookDir(p.state.yaw, p.state.pitch);
+      const v = w.projectile.speed;
+      this.projectiles.push({
+        id: this.nextItemId++,
+        kind: 'rocket',
+        weapon: kind,
+        owner: p.id,
+        pos: { ...origin },
+        vel: { x: d.x * v, y: d.y * v, z: d.z * v },
+        dieTick: this.tick + Math.round(w.projectile.lifeSeconds * TUNING.net.tickHz),
+      });
+      this.noise(p, 'gunshot', shooterRoom, w.noiseRooms);
+      return;
+    }
 
     if (w.mode === 'melee') {
       const f = forwardOf(p.state.yaw);
@@ -357,7 +381,49 @@ export class MatchSim {
       if (i === 0 || victim) this.showShot(p, kind, origin, to);
     }
     this.noise(p, 'gunshot', shooterRoom, w.noiseRooms);
-    for (const [q, amount] of hits) this.damage(q, amount, p);
+    for (const [q, amount] of hits) {
+      this.damage(q, amount, p);
+      if (w.onHit && !q.dead) this.applyEffect(q.id, w.onHit.effect, p.id, w.onHit.seconds);
+    }
+  }
+
+  /** Rockets fly each tick and blow up on the first wall, floor or spy they meet. */
+  private stepProjectiles(): void {
+    const dt = 1 / TUNING.net.tickHz;
+    for (const pr of [...this.projectiles]) {
+      const speed = Math.hypot(pr.vel.x, pr.vel.y, pr.vel.z);
+      const dir = { x: pr.vel.x / speed, y: pr.vel.y / speed, z: pr.vel.z / speed };
+      const len = speed * dt;
+      const wall = this.collision.raycast(pr.pos, dir, len);
+      let end = wall ? wall.distance : len;
+      let hit = !!wall;
+      for (const q of this.players.values()) {
+        if (q.dead || q.id === pr.owner) continue;
+        const t = rayHitsCylinder3(pr.pos, dir, q.state.pos);
+        if (t !== null && t <= end) {
+          end = t;
+          hit = true;
+        }
+      }
+      // Stop just short of the wall so the blast lands in the right room.
+      const back = Math.max(0, end - 0.1);
+      pr.pos = {
+        x: pr.pos.x + dir.x * back,
+        y: pr.pos.y + dir.y * back,
+        z: pr.pos.z + dir.z * back,
+      };
+      if (hit || this.tick >= pr.dieTick) {
+        this.projectiles = this.projectiles.filter((x) => x !== pr);
+        const w: WeaponDef = WEAPONS[pr.weapon];
+        this.blast(pr.pos, roomAt(pr.pos), {
+          radius: w.projectile!.blastRadius,
+          damage: w.damage,
+          effect: w.onHit ?? null,
+          owner: pr.owner,
+          kind: 'rocket',
+        });
+      }
+    }
   }
 
   /** Tracers go to everyone who can see the shooter's room. */
@@ -536,6 +602,17 @@ export class MatchSim {
 
   // ---- Actions ----
 
+  /** Rockets in flight. */
+  projectiles: {
+    id: number;
+    kind: ProjectileKind;
+    weapon: WeaponKind;
+    owner: string;
+    pos: Vec3;
+    vel: Vec3;
+    dieTick: number;
+  }[] = [];
+
   /** Containers anyone has opened. They stay open, and their contents are on show. */
   readonly opened = new Set<number>();
 
@@ -602,8 +679,7 @@ export class MatchSim {
     if (i < 0) return;
     if (p.inventory.length >= TUNING.items.bagSize) return this.tell(p, 'Your bag is full.');
     const [taken] = this.floorItems.splice(i, 1);
-    p.inventory.push(taken!.item);
-    this.tell(p, `Picked up: ${ITEMS[taken!.item.kind].name}.`);
+    this.receive(p, taken!.item);
   }
 
   /** F: lock or unlock the door you face with a key. With no key, kick a locked door. */
@@ -762,6 +838,7 @@ export class MatchSim {
     for (const p of this.players.values()) this.tickEffects(p);
     this.checkSnapTraps();
     this.checkMines();
+    this.stepProjectiles();
     this.checkWin();
   }
 
@@ -1139,27 +1216,47 @@ export class MatchSim {
     const def: TrapDef = TRAPS[t.kind];
     const blast = def.blast;
     if (!blast) return;
-    const room = t.furniture ? t.furniture.room : roomAt(at);
     const owner = this.players.get(t.owner) ?? null;
+    if (owner) this.tell(owner, `Your ${def.name.toLowerCase()} went off.`);
+    const effect = def.effect;
+    this.blast(at, t.furniture ? t.furniture.room : roomAt(at), {
+      radius: blast.radius,
+      damage: def.damage,
+      effect:
+        effect && effect.kind !== 'snared'
+          ? { effect: effect.kind, seconds: effect.seconds }
+          : null,
+      owner: t.owner,
+      kind: t.kind === 'propane' ? 'propane' : 'mine',
+    });
+  }
+
+  /** Area damage falling off from the centre to a third at the edge, for everyone in the room in range. */
+  private blast(
+    at: Vec3,
+    room: number,
+    o: {
+      radius: number;
+      damage: number;
+      effect: { effect: EffectKind; seconds: number } | null;
+      owner: string;
+      kind: ExplosionKind;
+    },
+  ): void {
+    const owner = this.players.get(o.owner) ?? null;
     for (const q of this.players.values()) {
       if (this.roomsSeenFrom(roomAt(q.state.pos)).has(room))
-        q.events.push({
-          t: 'explosion',
-          pos: at,
-          radius: blast.radius,
-          kind: t.kind === 'propane' ? 'propane' : 'mine',
-        });
+        q.events.push({ t: 'explosion', pos: at, radius: o.radius, kind: o.kind });
       if (this.roomDistance(room, roomAt(q.state.pos)) <= TUNING.traps.blastNoiseRooms)
         q.events.push({ t: 'sound', sound: 'explosion', room });
     }
-    if (owner) this.tell(owner, `Your ${def.name.toLowerCase()} went off.`);
     for (const q of this.players.values()) {
       if (q.dead || roomAt(q.state.pos) !== room) continue;
-      const d = Math.hypot(q.state.pos.x - at.x, q.state.pos.z - at.z);
-      if (d > blast.radius) continue;
-      this.damage(q, def.damage * (1 - (2 / 3) * (d / blast.radius)), owner === q ? null : owner);
-      if (!q.dead && def.effect && def.effect.kind !== 'snared')
-        this.applyEffect(q.id, def.effect.kind, t.owner, def.effect.seconds);
+      const mid = { ...q.state.pos, y: q.state.pos.y + TUNING.player.height / 2 };
+      const d = Math.hypot(mid.x - at.x, Math.max(0, Math.abs(mid.y - at.y) - 0.9), mid.z - at.z);
+      if (d > o.radius) continue;
+      this.damage(q, o.damage * (1 - (2 / 3) * (d / o.radius)), owner === q ? null : owner);
+      if (!q.dead && o.effect) this.applyEffect(q.id, o.effect.effect, o.owner, o.effect.seconds);
     }
   }
 
@@ -1211,8 +1308,26 @@ export class MatchSim {
     if (i < 0) return;
     if (p.inventory.length >= TUNING.items.bagSize) return this.tell(p, 'Your bag is full.');
     const [taken] = items.splice(i, 1);
-    p.inventory.push(taken!);
-    this.tell(p, `Picked up: ${ITEMS[taken!.kind].name}.`);
+    this.receive(p, taken!);
+  }
+
+  /**
+   * Puts a picked-up item in your bag. You carry one of each gun (revolvers
+   * excepted: they are trap parts); a second one just tops up your rounds.
+   */
+  private receive(p: SimPlayer, item: Item, quiet = false): void {
+    const w = weaponOfItem(item.kind);
+    const def: WeaponDef | null = w ? WEAPONS[w] : null;
+    const have = def && !def.stacks ? p.inventory.find((i) => i.kind === item.kind) : undefined;
+    if (have) {
+      const extra = item.uses ?? 0;
+      have.uses = (have.uses ?? 0) + extra;
+      if (!quiet)
+        this.tell(p, `You already have a ${def!.name.toLowerCase()}. Took its ${extra} rounds.`);
+      return;
+    }
+    p.inventory.push(item);
+    if (!quiet) this.tell(p, `Picked up: ${ITEMS[item.kind].name}.`);
   }
 
   private lootBag(p: SimPlayer, bagId: number): void {
@@ -1220,7 +1335,7 @@ export class MatchSim {
     if (!bag) return;
     const space = Math.max(0, TUNING.items.bagSize - p.inventory.length);
     const taken = bag.items.splice(0, space);
-    p.inventory.push(...taken);
+    for (const it of taken) this.receive(p, it, true);
     if (!bag.items.length) this.bags = this.bags.filter((b) => b !== bag);
     this.tell(
       p,
@@ -1343,6 +1458,9 @@ export class MatchSim {
           items: (this.containers.get(fid) ?? []).map((i) => ({ id: i.id, kind: i.kind })),
         })),
       mcguffins: this.mcguffinsFor(p),
+      projectiles: this.projectiles
+        .filter((x) => seen.has(roomAt(x.pos)))
+        .map((x) => ({ id: x.id, kind: x.kind, pos: x.pos, vel: x.vel })),
       timeLeft:
         this.endTick === null ? null : Math.max(0, (this.endTick - this.tick) / TUNING.net.tickHz),
     };

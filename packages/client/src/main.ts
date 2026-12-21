@@ -290,7 +290,7 @@ function startMatch(seed: number, state: MoverState, ackSeq: number): void {
     className: 'hint',
     textContent: input.touch
       ? 'Left thumb: move. Drag on the right: turn. Tap ? for all controls.'
-      : 'Click to look around (or use a controller). Click to fire. WASD move, Space jump, E use/open/take, F lock with a key, 1-5 weapons, M map, Tab crafting, T place trap, G scanner, R disarm. H for all controls.',
+      : 'Click to look around (or use a controller). Click to fire. WASD move, Space jump, E use/open/take, F lock with a key, 1-9 weapons, M map, Tab crafting, T place trap, G scanner, R disarm. H for all controls.',
   });
   document.body.append(hint);
   lastFrame = performance.now();
@@ -489,6 +489,13 @@ const WEAPON_SFX: Record<WeaponKind, Sfx> = {
   handgun: 'handgun',
   revolver: 'revolver',
   shotgun: 'shotgun',
+  // Placeholders until the art thread gives these their own sounds.
+  smg: 'handgun',
+  taser: 'click',
+  laser: 'handgun',
+  flamethrower: 'swing',
+  blowgun: 'swing',
+  rpg: 'shotgun',
 };
 const SOUND_SFX: Record<SoundKind, Sfx> = {
   kick: 'kick',
@@ -720,7 +727,7 @@ const CONTROLS: [string, string, string][] = [
   ['Use, open, take, kick', 'E', 'A (right)'],
   ['Lock or unlock with a key', 'F', 'Y (left)'],
   ['Next weapon', 'Q / wheel', 'X (top)'],
-  ['Pick weapon', '1-5', 'D-pad'],
+  ['Pick weapon', '1-9', 'D-pad'],
   ['Place trap', 'T', 'L'],
   ['Scanner', 'G', 'R'],
   ['Disarm a trap (snippers)', 'R', 'Right stick click'],
@@ -1028,7 +1035,7 @@ function frame(now: number): void {
   hud.textContent =
     `${roomLabel(b, room)}  ping ${ping}ms${lag}${clock}${pad}\n` +
     `Mcguffins ${got}/${MCGUFFINS.length}${got === MCGUFFINS.length ? '  Get to the helicopter on the roof!' : ''}\n` +
-    `HP ${me.hp}${me.snared > 0 ? '  SNARED' : ''}${effectsLine()}   ${WEAPONS[held].name}${ammo}${input.touch ? '' : '   [1-5/Q switch]'}\n${inventoryLine()}`;
+    `HP ${me.hp}${me.snared > 0 ? '  SNARED' : ''}${effectsLine()}   ${WEAPONS[held].name}${ammo}${input.touch ? '' : '   [1-9/Q switch]'}\n${inventoryLine()}`;
   const label = busy?.pick
     ? busy.kind === 'disarm'
       ? `Disarming: [E] at the pin. One miss sets it off!   ${busy.pick.done}/${busy.pick.rings.length}   [X] stop`

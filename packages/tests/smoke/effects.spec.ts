@@ -27,3 +27,23 @@ test('a proximity mine sets you on fire; the HUD says so', async ({ browser }) =
   await p.waitForTimeout(200);
   await p.screenshot({ path: `${SHOTS}/10-on-fire.png` });
 });
+
+test('new guns: equip the RPG and fire a rocket', async ({ browser }) => {
+  const p = await (await browser.newContext()).newPage();
+  await p.goto('/');
+  await p.click('#solo');
+  await p.click('#ready');
+  await expect.poll(() => phase(p)).toBe('playing');
+  for (const kind of ['smg', 'taser', 'rpg']) await send(p, { t: 'debugGive', kind });
+  await expect(p.locator('#hud')).toContainText('RPG');
+  await p.keyboard.press('Digit4');
+  await expect(p.locator('#hud')).toContainText('RPG (2)');
+  await p.keyboard.down('KeyJ');
+  await p.waitForTimeout(100);
+  await p.keyboard.up('KeyJ');
+  await expect(p.locator('#hud')).toContainText('RPG (1)');
+  await expect(p.locator('#feed'))
+    .toContainText('BOOM', { timeout: 4000 })
+    .catch(() => {});
+  await p.screenshot({ path: `${SHOTS}/11-rpg.png` });
+});

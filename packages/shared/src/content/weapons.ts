@@ -1,6 +1,7 @@
+import type { EffectKind } from './effects.ts';
 import type { ItemKind } from './items.ts';
 
-/** How a weapon delivers damage. 'projectile' is reserved for later weapons (RPG, darts, drone). */
+/** How a weapon delivers damage. Projectiles fly and explode (the RPG). */
 export type FireMode = 'melee' | 'hitscan' | 'projectile';
 
 export interface WeaponDef {
@@ -25,6 +26,12 @@ export interface WeaponDef {
   noiseRooms: number;
   /** Placeholder view-model colour. */
   color: number;
+  /** A status effect on whoever it hits. */
+  onHit?: { effect: EffectKind; seconds: number };
+  /** Projectile weapons: flight speed (m/s) and the blast where it lands. */
+  projectile?: { speed: number; blastRadius: number; lifeSeconds: number };
+  /** You can carry more than one (revolvers are trap parts). */
+  stacks?: true;
 }
 
 const melee = {
@@ -81,6 +88,7 @@ export const WEAPONS = {
     falloffMin: 1,
     noiseRooms: 2,
     color: 0x5a4a3a,
+    stacks: true,
   },
   shotgun: {
     ...gun,
@@ -94,6 +102,91 @@ export const WEAPONS = {
     falloffMin: 0.2,
     noiseRooms: 2,
     color: 0x6b3a1e,
+  },
+  smg: {
+    ...gun,
+    name: 'Submachine gun',
+    damage: 7,
+    cooldown: 0.09,
+    range: 30,
+    pellets: 1,
+    spread: 0.04,
+    falloffStart: 12,
+    falloffMin: 0.5,
+    noiseRooms: 2,
+    color: 0x26282c,
+  },
+  taser: {
+    ...gun,
+    name: 'Taser',
+    damage: 4,
+    cooldown: 1.5,
+    range: 7,
+    pellets: 1,
+    spread: 0.01,
+    falloffStart: 7,
+    falloffMin: 1,
+    noiseRooms: 0,
+    color: 0xe0c020,
+    onHit: { effect: 'stunned', seconds: 3 },
+  },
+  laser: {
+    ...gun,
+    name: 'Laser gun',
+    damage: 10,
+    cooldown: 0.5,
+    range: 40,
+    pellets: 1,
+    spread: 0,
+    falloffStart: 40,
+    falloffMin: 1,
+    noiseRooms: 1,
+    color: 0xd02060,
+    onHit: { effect: 'burning', seconds: 4 },
+  },
+  flamethrower: {
+    ...gun,
+    name: 'Flamethrower',
+    damage: 2,
+    cooldown: 0.12,
+    range: 5,
+    pellets: 4,
+    spread: 0.25,
+    falloffStart: 5,
+    falloffMin: 1,
+    noiseRooms: 1,
+    color: 0x9a3a10,
+    onHit: { effect: 'burning', seconds: 4 },
+  },
+  blowgun: {
+    ...gun,
+    name: 'Poison blowgun',
+    damage: 4,
+    cooldown: 1.2,
+    range: 25,
+    pellets: 1,
+    spread: 0.01,
+    falloffStart: 25,
+    falloffMin: 1,
+    noiseRooms: 0,
+    color: 0x6a8a3a,
+    onHit: { effect: 'poisoned', seconds: 600 },
+  },
+  rpg: {
+    name: 'RPG',
+    mode: 'projectile',
+    arc: 0,
+    damage: 60,
+    cooldown: 1.5,
+    range: 60,
+    pellets: 1,
+    spread: 0,
+    falloffStart: 60,
+    falloffMin: 1,
+    noiseRooms: 3,
+    color: 0x4a5a2a,
+    onHit: { effect: 'burning', seconds: 3 },
+    projectile: { speed: 18, blastRadius: 3.5, lifeSeconds: 3 },
   },
 } as const satisfies Record<string, WeaponDef>;
 
