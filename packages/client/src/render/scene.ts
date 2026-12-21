@@ -5,10 +5,10 @@ import { buildFurniture, FURNITURE_ANIM, fillTray, type FurnitureView } from './
 import { itemModel } from './models.ts';
 import { buildRoomShells, flatLight, MeshSet, roomLight, texturedMaterial } from './rooms.ts';
 import { StaticTexture } from './textures.ts';
+import { buildViewModel, FIST_Z, muzzleFlash, type ViewModel } from './viewmodels.ts';
 import {
   type AvatarId,
   ROOF_INDEX,
-  WEAPONS,
   TUNING,
   type Aabb,
   type Building,
@@ -37,6 +37,20 @@ function boxMesh(b: Aabb, material: THREE.Material): THREE.Mesh {
   mesh.position.set((b.min.x + b.max.x) / 2, (b.min.y + b.max.y) / 2, (b.min.z + b.max.z) / 2);
   return mesh;
 }
+
+/** First-person weapon animation tuning. */
+const VIEW = {
+  fov: 60,
+  flashMs: 70,
+  /** Fraction of recoil left after one 60 Hz frame. */
+  recoilDecay: 0.82,
+  kick: 0.07,
+  kickTilt: 0.22,
+  punch: 0.18,
+  bob: 0.012,
+  /** Bob phase per metre walked. */
+  bobStride: 2.6,
+};
 
 interface ContainerAnim {
   view: FurnitureView;
@@ -72,6 +86,15 @@ export class GameScene {
   private rotor: THREE.Mesh | null = null;
   private tracers: { line: THREE.Line; until: number }[] = [];
   private viewModel = new THREE.Group();
+  private viewScene = new THREE.Scene();
+  private viewCamera = new THREE.PerspectiveCamera(VIEW.fov, 1, 0.01, 5);
+  private vm: ViewModel | null = null;
+  private flash = muzzleFlash();
+  private flashUntil = 0;
+  private punchLeft = false;
+  private lastEye: Vec3 = { x: 0, y: 0, z: 0 };
+  private bobPhase = 0;
+  private bobAmount = 0;
   private viewWeapon: WeaponKind | null = null;
   private recoil = 0;
   private building: Building | null = null;
@@ -88,7 +111,8 @@ export class GameScene {
     this.setupScene();
     this.resize();
     window.addEventListener('resize', () => this.resize());
-    this.camera.add(this.viewModel);
+    this.renderer.autoClear = false;
+    this.viewScene.add(this.viewModel);
   }
 
   private setupScene(): void {
@@ -121,27 +145,54 @@ export class GameScene {
     if (kind === this.viewWeapon) return;
     this.viewWeapon = kind;
     this.viewModel.clear();
-    const m = this.mat(WEAPONS[kind].color);
-    const add = (w: number, h: number, d: number, x: number, y: number, z: number) => {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m);
-      mesh.position.set(x, y, z);
-      this.viewModel.add(mesh);
-    };
-    if (kind === 'fists') {
-      add(0.05, 0.05, 0.07, 0.17, -0.2, -0.5);
-      add(0.05, 0.05, 0.07, -0.17, -0.2, -0.5);
-    } else if (kind === 'pipe') {
-      add(0.035, 0.035, 0.6, 0.22, -0.2, -0.55);
-    } else {
-      const long = kind === 'shotgun' ? 0.55 : kind === 'revolver' ? 0.28 : 0.22;
-      add(0.05, 0.07, long, 0.2, -0.17, -0.35 - long / 2);
-      add(0.04, 0.1, 0.05, 0.2, -0.24, -0.37);
+    this.vm = buildViewModel(kind);
+    this.viewModel.add(this.vm.root);
+    if (this.vm.muzzle) {
+      this.flash.position.copy(this.vm.muzzle);
+      this.vm.root.add(this.flash);
     }
+    this.flash.visible = false;
   }
 
-  /** Kicks the view model back after an attack. */
+  /** Kicks the view model back (guns, with a muzzle flash) or swings it (melee). */
   recoilKick(): void {
     this.recoil = 1;
+    if (this.vm?.muzzle) {
+      this.flashUntil = performance.now() + VIEW.flashMs;
+      this.flash.rotation.z = Math.random() * Math.PI;
+    }
+    this.punchLeft = !this.punchLeft;
+  }
+
+  private animateViewModel(now: number, dt: number, eye: Vec3): void {
+    const vm = this.vm;
+    if (!vm) return;
+    this.recoil *= Math.pow(VIEW.recoilDecay, dt * 60);
+    const moved = Math.hypot(eye.x - this.lastEye.x, eye.z - this.lastEye.z);
+    this.lastEye = { ...eye };
+    const speed = dt > 0 && moved < 1 ? moved / dt : 0;
+    this.bobAmount +=
+      (Math.min(1, speed / TUNING.player.walkSpeed) - this.bobAmount) * Math.min(1, dt * 8);
+    this.bobPhase += moved * VIEW.bobStride;
+    const bx = Math.sin(this.bobPhase) * VIEW.bob * this.bobAmount;
+    const by = -Math.abs(Math.cos(this.bobPhase)) * VIEW.bob * this.bobAmount;
+    const r = this.recoil;
+    vm.root.position.set(bx, by, 0);
+    vm.root.rotation.set(0, 0, 0);
+    if (this.viewWeapon === 'fists') {
+      for (const c of vm.root.children) {
+        const punching = (c.name === 'left') === this.punchLeft;
+        c.position.z = FIST_Z - (punching ? r * VIEW.punch : 0);
+      }
+    } else if (vm.melee) {
+      vm.root.rotation.set(-r * 0.9, 0, r * 0.7);
+      vm.root.position.x -= r * 0.15;
+    } else {
+      vm.root.position.z += r * VIEW.kick;
+      vm.root.position.y += r * 0.02;
+      vm.root.rotation.x = r * VIEW.kickTilt;
+    }
+    this.flash.visible = now < this.flashUntil;
   }
 
   addTracer(from: Vec3, to: Vec3, color = 0xfff2a0): void {
@@ -248,6 +299,8 @@ export class GameScene {
     this.renderer.setSize(Math.round((lines * w) / h), lines, false);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.viewCamera.aspect = w / h;
+    this.viewCamera.updateProjectionMatrix();
   }
 
   /** Landing pad and a blocky helicopter waiting on the roof. */
@@ -534,12 +587,14 @@ export class GameScene {
       t.line.geometry.dispose();
       return false;
     });
-    this.recoil *= 0.82;
-    this.viewModel.position.set(0, this.recoil * 0.03, this.recoil * 0.08);
-    this.viewModel.rotation.x = this.recoil * 0.25;
+    this.animateViewModel(now, dt, eye);
     this.camera.position.set(eye.x, eye.y + TUNING.player.eyeHeight, eye.z);
     this.camera.rotation.set(pitch, yaw, 0, 'YXZ');
+    this.renderer.clear();
     this.renderer.render(this.scene, this.camera);
+    // Held weapon on top, so it never clips into walls.
+    this.renderer.clearDepth();
+    this.renderer.render(this.viewScene, this.viewCamera);
   }
 
   get loaded(): boolean {
