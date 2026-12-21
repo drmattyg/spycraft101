@@ -16,7 +16,9 @@ import {
   type DoorInfo,
   type EntityState,
   type ItemKind,
+  type OpenContainerState,
   type TrapState,
+  containerItemSpot,
   type Vec3,
   type WeaponKind,
 } from '@spycraft/shared';
@@ -60,12 +62,9 @@ interface ContainerAnim {
   view: FurnitureView;
   open: number;
   target: number;
-  /** Until this time the container stays open showing what was found. */
-  holdUntil: number;
+  /** Contents drawn in it while it stands open, or null while it is shut. */
+  shown: string | null;
 }
-
-/** How long a searched container stays open showing what you found, ms. */
-const SHOW_FOUND_MS = 2200;
 
 interface DoorView {
   info: DoorInfo;
@@ -421,7 +420,7 @@ export class GameScene {
     for (const f of b.furniture) {
       const view = buildFurniture(f, roomLight(b.rooms[f.room]!), this.tvStatic);
       this.roomGroups[f.room]!.add(view.root);
-      this.furniture.set(f.id, { view, open: 0, target: 0, holdUntil: 0 });
+      this.furniture.set(f.id, { view, open: 0, target: 0, shown: null });
     }
     this.buildHelicopter(b);
     const ladderSets = new Map<number, MeshSet>();
@@ -494,32 +493,41 @@ export class GameScene {
     }
   }
 
-  /** The container you are searching (opens while you search), or null. */
+  /** The container you are picking (opens while you work on it), or null. */
   setSearching(id: number | null): void {
     if (id === this.searching) return;
     const old = this.searching === null ? undefined : this.furniture.get(this.searching);
-    if (old && old.holdUntil < performance.now()) old.target = 0;
+    if (old && old.shown === null) old.target = 0;
     this.searching = id;
     const c = id === null ? undefined : this.furniture.get(id);
     if (c) c.target = 1;
   }
 
-  /** Shows what a search turned up inside the open container for a moment. */
-  showFound(id: number, kinds: readonly ItemKind[]): void {
-    const c = this.furniture.get(id);
-    if (!c) return;
-    fillTray(c.view, kinds);
-    c.target = 1;
-    c.holdUntil = performance.now() + SHOW_FOUND_MS;
+  /**
+   * Opened containers stay open and show what is left in them, each item at the
+   * spot the server uses for aiming at it. The server only lists containers in
+   * rooms you can see; opened ones never shut, so the rest are left as they are.
+   */
+  setOpenContainers(list: readonly OpenContainerState[]): void {
+    for (const c of list) {
+      const a = this.furniture.get(c.furnitureId);
+      if (!a) continue;
+      a.target = 1;
+      const key = c.items.map((i) => `${i.id}:${i.kind}`).join();
+      if (a.shown === key) continue;
+      a.shown = key;
+      const f = a.view.info;
+      fillTray(
+        a.view,
+        c.items.map((i) => i.kind),
+        c.items.map((_, i) => containerItemSpot(f, i, c.items.length)),
+        a.open,
+      );
+    }
   }
 
   private animateFurniture(now: number, dt: number): void {
-    for (const [id, c] of this.furniture) {
-      if (c.holdUntil && now > c.holdUntil) {
-        c.holdUntil = 0;
-        c.view.tray?.clear();
-        if (id !== this.searching) c.target = 0;
-      }
+    for (const c of this.furniture.values()) {
       if (c.open === c.target) continue;
       const step = FURNITURE_ANIM.speed * dt;
       c.open =

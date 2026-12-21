@@ -237,8 +237,10 @@ let bags: BagState[] = [];
 let localCooldown = 0;
 /** Opened containers in view, and what is left in them. */
 let openContainers: OpenContainerState[] = [];
-/** Last contents shown per open container, to update the drawer only on change. */
-const shownContents = new Map<number, string>();
+/** Containers seen open this match, to play the opening sound once. */
+const knownOpen = new Set<number>();
+/** Containers opened within this many metres of you make a sound. */
+const OPEN_SOUND_RANGE = 2.5;
 let mcguffins: McguffinState[] = [];
 let seq = 0;
 let acc = 0;
@@ -307,7 +309,7 @@ function resetMatchState(): void {
   busy = null;
   selectedTrap = null;
   openContainers = [];
-  shownContents.clear();
+  knownOpen.clear();
   mcguffins = [];
   correction = { x: 0, y: 0, z: 0 };
 }
@@ -325,18 +327,19 @@ function onSnapshot(s: SnapshotMsg): void {
   if (s.inventory.length > inventory.length) sfx.play('pickup');
   inventory = s.inventory;
   floorItems = s.floorItems;
+  for (const c of s.openContainers) {
+    if (knownOpen.has(c.furnitureId)) continue;
+    knownOpen.add(c.furnitureId);
+    // First sight of it open: a creak if it was opened right next to you.
+    const b = building.furniture[c.furnitureId]!.box;
+    const p = predictor.state.pos;
+    const near = Math.hypot((b.min.x + b.max.x) / 2 - p.x, (b.min.z + b.max.z) / 2 - p.z);
+    if (near < OPEN_SOUND_RANGE) sfx.play('drawer');
+  }
   openContainers = s.openContainers;
   mcguffins = s.mcguffins;
   if (map) map.mcguffins = mcguffins;
-  for (const c of openContainers) {
-    const key = c.items.map((i) => i.kind).join();
-    if (shownContents.get(c.furnitureId) === key) continue;
-    shownContents.set(c.furnitureId, key);
-    scene?.showFound(
-      c.furnitureId,
-      c.items.map((i) => i.kind),
-    );
-  }
+  scene?.setOpenContainers(openContainers);
   if (s.busy && !busy && s.busy.kind === 'pick') {
     // The server doesn't say which container; it's the one you were looking at.
     const t = findTarget(

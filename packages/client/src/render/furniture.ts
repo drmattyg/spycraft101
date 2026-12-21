@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { FURNITURE, type FurnitureInfo, type ItemKind } from '@spycraft/shared';
+import { FURNITURE, type FurnitureInfo, type ItemKind, type Vec3 } from '@spycraft/shared';
 import type { LightFn } from './lit-mesh.ts';
 import { footprint, itemModel, ModelBuilder, placedLight } from './models.ts';
 import type { StaticTexture } from './textures.ts';
@@ -255,27 +255,40 @@ export function buildFurniture(
   return { info: f, ...v };
 }
 
-/** Lays item models out in a row inside a container's tray. */
-export function fillTray(view: FurnitureView, kinds: readonly ItemKind[]): void {
+/** Largest an item is drawn in a container, as a multiple of its floor size. */
+const TRAY_MAX_SCALE = 1.4;
+/** Widest an item is drawn in a container, metres, when it has the row to itself. */
+const TRAY_ITEM_MAX = 0.28;
+
+/**
+ * Puts item models in a container's tray at the given world spots, which are
+ * where they sit once the container is fully open. `open` is its current pose.
+ */
+export function fillTray(
+  view: FurnitureView,
+  kinds: readonly ItemKind[],
+  spots: readonly Vec3[],
+  open: number,
+): void {
   const tray = view.tray;
   if (!tray) return;
   tray.clear();
   if (kinds.length === 0) return;
-  const cols = Math.min(kinds.length, 4);
-  const rows = Math.ceil(kinds.length / cols);
-  const cw = view.trayW / cols;
-  const rd = view.trayD / rows;
+  view.pose(1);
+  view.root.updateMatrixWorld(true);
+  let gap = TRAY_ITEM_MAX;
+  for (let i = 1; i < spots.length; i++)
+    gap = Math.min(gap, Math.hypot(spots[i]!.x - spots[i - 1]!.x, spots[i]!.z - spots[i - 1]!.z));
+  const room = Math.min(gap, view.trayD) * 0.9;
   kinds.forEach((k, i) => {
     const m = itemModel(k);
     const size = footprint(m) || 0.1;
-    const s = Math.min(1.4, (Math.min(cw, rd) * 0.9) / size);
-    m.scale.setScalar(s);
-    m.position.set(
-      -view.trayW / 2 + cw * ((i % cols) + 0.5),
-      0,
-      -view.trayD / 2 + rd * (Math.floor(i / cols) + 0.5),
-    );
+    m.scale.setScalar(Math.min(TRAY_MAX_SCALE, room / size));
+    const p = spots[i]!;
+    m.position.copy(tray.worldToLocal(new THREE.Vector3(p.x, p.y, p.z)));
+    m.position.y = 0;
     m.rotation.y = ((i * 37) % 30) * 0.01 - 0.15;
     tray.add(m);
   });
+  view.pose(open);
 }

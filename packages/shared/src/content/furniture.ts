@@ -18,6 +18,12 @@ export interface FurnitureDef {
   container: false | 'plain' | 'safe';
   /** E does something with it (the fire extinguisher). */
   usable?: true;
+  /**
+   * Where an opened container shows its items, matching its model: `out` metres
+   * from the centre towards the front, `up` metres above its bottom, in a row
+   * `width` metres wide. Without it, items sit just in front of the furniture.
+   */
+  itemSpot?: { out: number; up: number; width: number };
 }
 
 export const FURNITURE = {
@@ -30,6 +36,8 @@ export const FURNITURE = {
     chance: 0.6,
     color: 0x8b5a2b,
     container: 'plain',
+    // In the top drawer once it has slid out.
+    itemSpot: { out: 0.38, up: 1.05, width: 0.9 },
   },
   tv: {
     name: 'TV',
@@ -40,6 +48,8 @@ export const FURNITURE = {
     chance: 0.4,
     color: 0x2b2b2b,
     container: 'plain',
+    // On the floor of the cabinet under the set, behind its doors.
+    itemSpot: { out: 0.05, up: 0.05, width: 0.8 },
   },
   rug: {
     name: 'Rug',
@@ -60,6 +70,8 @@ export const FURNITURE = {
     chance: 0.5,
     color: 0xc9a227,
     container: 'safe',
+    // On the shelf of the wall safe behind it.
+    itemSpot: { out: 0.035, up: 0.18, width: 0.5 },
   },
   outlet: {
     name: 'Outlet',
