@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { ITEMS, type Aabb, type ItemKind } from '@spycraft/shared';
 import { bakedMaterial, LitMeshBuilder, type BoxOptions, type LightFn } from './lit-mesh.ts';
 import { gunModel, hasGunModel } from './guns.ts';
+import { hasPropModel, propModel } from './props.ts';
 import { toLinear } from './rooms.ts';
 import { texture, type TextureName } from './textures.ts';
 
@@ -143,6 +144,10 @@ export function itemModel(kind: ItemKind): THREE.Group {
     const gun = gunModel(kind).group;
     gun.rotation.y = -Math.PI / 2;
     t.add(gun);
+    itemTemplates.set(kind, t);
+  }
+  if (!t && hasPropModel(kind)) {
+    t = propModel(kind);
     itemTemplates.set(kind, t);
   }
   if (!t) {

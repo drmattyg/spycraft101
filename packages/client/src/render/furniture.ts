@@ -3,6 +3,7 @@ import { FURNITURE, type FurnitureInfo, type ItemKind, type Vec3 } from '@spycra
 import type { LightFn } from './lit-mesh.ts';
 import { footprint, itemModel, ModelBuilder, placedLight } from './models.ts';
 import type { StaticTexture } from './textures.ts';
+import { extinguisherModel } from './props.ts';
 
 /** Animation tuning for containers. */
 export const FURNITURE_ANIM = {
@@ -241,6 +242,9 @@ export function buildFurniture(
       break;
     case 'rug':
       v = rug(W, D, light);
+      break;
+    case 'extinguisher':
+      v = { root: extinguisherModel(W, H, D), tray: null, trayW: 0, trayD: 0, pose: () => {} };
       break;
     case 'outlet': {
       const m = new ModelBuilder(light).c('outlet', 0, H / 2, 0, W, H, D, { uv: 'fit' });

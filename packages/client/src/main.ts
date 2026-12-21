@@ -55,6 +55,7 @@ import { buildStamp, endScreen, startScreen, waitingRoom } from './ui/lobby.ts';
 import { MapView } from './ui/map.ts';
 import { Bag, Hotbar, weaponSlots } from './ui/bag.ts';
 import { icon } from './ui/icons.ts';
+import { StatusFx } from './ui/status-fx.ts';
 
 const canvas = document.getElementById('view') as HTMLCanvasElement;
 const ui = document.getElementById('ui') as HTMLElement;
@@ -346,7 +347,7 @@ function onSnapshot(s: SnapshotMsg): void {
   const now = performance.now();
   scene?.movers.setProjectiles(s.projectiles, now);
   scene?.movers.setHazards(s.hazards);
-  scene?.movers.setChickens(s.chickens, now);
+  scene?.movers.setChickens(s.chickens);
   if (s.busy && !busy && s.busy.kind === 'pick') {
     // The server doesn't say which container; it's the one you were looking at.
     const t = findTarget(
@@ -487,6 +488,8 @@ const HURT = { centre: 0.35, edge: 0.85, lowHp: 40, lowHpOpacity: 0.8 };
 const hurtVignette = document.createElement('div');
 hurtVignette.id = 'hurt';
 document.body.append(hurtVignette);
+const statusFx = new StatusFx(canvas);
+document.body.append(statusFx.el);
 
 function flashScreen(color: string): void {
   flash.style.background = color;
@@ -514,16 +517,15 @@ const WEAPON_SFX: Record<WeaponKind, Sfx> = {
   handgun: 'handgun',
   revolver: 'revolver',
   shotgun: 'shotgun',
-  // Placeholders until the art thread gives these their own sounds.
-  smg: 'handgun',
-  taser: 'click',
-  laser: 'handgun',
-  flamethrower: 'swing',
-  blowgun: 'swing',
-  rpg: 'shotgun',
-  webShooter: 'swing',
-  fartGun: 'swing',
-  chickenGun: 'swing',
+  smg: 'smg',
+  taser: 'taser',
+  laser: 'laser',
+  flamethrower: 'flame',
+  blowgun: 'blowgun',
+  rpg: 'rpg',
+  webShooter: 'web',
+  fartGun: 'fart',
+  chickenGun: 'cluck',
 };
 const SOUND_SFX: Record<SoundKind, Sfx> = {
   kick: 'kick',
@@ -532,11 +534,11 @@ const SOUND_SFX: Record<SoundKind, Sfx> = {
   punch: 'punch',
   arming: 'arming',
   snap: 'snap',
-  beep: 'click',
+  beep: 'beep',
   explosion: 'explosion',
-  extinguisher: 'drawer',
-  cluck: 'click',
-  fart: 'thud',
+  extinguisher: 'hiss',
+  cluck: 'cluck',
+  fart: 'fart',
 };
 
 /** Loudness by how many rooms away a sound is (floors count as steps). */
@@ -562,8 +564,7 @@ function onEvent(e: GameEvent, sawShot = false): void {
       if (!(sawShot && e.sound === 'gunshot')) sfx.play(SOUND_SFX[e.sound], loudness(e.room));
       return;
     case 'shot':
-      scene?.addTracer(e.from, e.to);
-      scene?.shotFx(e.from, e.to, e.by === debug.playerId);
+      scene?.shotFx(e.from, e.to, e.by === debug.playerId, e.weapon);
       if (e.by !== debug.playerId) sfx.play(WEAPON_SFX[e.weapon]);
       return;
     case 'hurt':
@@ -587,6 +588,9 @@ function onEvent(e: GameEvent, sawShot = false): void {
       return;
     case 'respawned':
       say('Back in the game.');
+      return;
+    case 'explosion':
+      scene?.explosion(e.pos, e.radius);
       return;
   }
 }
@@ -1057,6 +1061,8 @@ function frame(now: number): void {
   crosshair.hidden = debug.phase !== 'playing';
   if (input.touch) input.touch.root.hidden = debug.phase !== 'playing';
   scene?.setSelfDead(me.dead);
+  scene?.setSelfEffects(me.effects);
+  statusFx.update(me.effects, me.dead);
   hurtVignette.style.opacity = me.dead
     ? '1'
     : String(Math.max(0, 1 - me.hp / HURT.lowHp) * HURT.lowHpOpacity);
