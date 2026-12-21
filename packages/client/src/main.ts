@@ -298,6 +298,16 @@ function onSnapshot(s: SnapshotMsg): void {
   }
   inventory = s.inventory;
   floorItems = s.floorItems;
+  if (s.busy && !busy && (s.busy.kind === 'search' || s.busy.kind === 'safe')) {
+    // The server doesn't say which container; it's the one you were looking at.
+    const t = findTarget(
+      building,
+      { ...predictor.state, yaw: input.actions.yaw, pitch: input.actions.pitch },
+      floorItems,
+      { bags },
+    );
+    scene?.setSearching(t?.kind === 'furniture' ? t.furniture.id : null);
+  } else if (!s.busy) scene?.setSearching(null);
   busy = s.busy;
   me = s.me;
   bags = s.bags;
@@ -452,6 +462,7 @@ function onEvent(e: GameEvent, sawShot = false): void {
       return;
     case 'searched':
       if (e.found.length === 0 && e.furnitureId >= 0) searchedEmpty.add(e.furnitureId);
+      if (e.furnitureId >= 0) scene?.showFound(e.furnitureId, e.found);
       if (e.found.length) sfx.play('pickup');
       return;
     case 'shot':
