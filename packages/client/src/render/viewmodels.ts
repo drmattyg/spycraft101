@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { WEAPONS, type WeaponKind } from '@spycraft/shared';
 import { ModelBuilder, type Skin } from './models.ts';
-import { customTexture } from './textures.ts';
+import { blastTexture } from './effects.ts';
 
 /**
  * First-person weapon models, held in view space (camera looks down -z, x right, y up).
@@ -132,29 +132,21 @@ export function buildViewModel(kind: WeaponKind): ViewModel {
   };
 }
 
-/** A star-shaped muzzle flash: two crossed quads with a radial glow texture. */
+/** A spiky muzzle blast: crossed starburst quads, popped and spun on each shot. */
 export function muzzleFlash(): THREE.Group {
-  const tex = customTexture('muzzle', 32, 32, (g) => {
-    const grad = g.ctx.createRadialGradient(16, 16, 0, 16, 16, 16);
-    grad.addColorStop(0, 'rgba(255,255,230,1)');
-    grad.addColorStop(0.35, 'rgba(255,210,90,0.9)');
-    grad.addColorStop(1, 'rgba(255,120,20,0)');
-    g.ctx.fillStyle = grad;
-    g.ctx.fillRect(0, 0, 32, 32);
-  });
   const mat = new THREE.MeshBasicMaterial({
-    map: tex,
+    map: blastTexture(),
     transparent: true,
     blending: THREE.AdditiveBlending,
     depthWrite: false,
     side: THREE.DoubleSide,
   });
   const g = new THREE.Group();
+  const front = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.34), mat);
+  g.add(front);
   for (const r of [0, Math.PI / 2]) {
-    const q = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.16), mat);
-    q.rotation.z = r + Math.PI / 4;
-    g.add(q);
-    const side = new THREE.Mesh(new THREE.PlaneGeometry(0.1, 0.22), mat);
+    const side = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.18), mat);
+    side.position.z = -0.12;
     side.rotation.set(0, Math.PI / 2, r);
     g.add(side);
   }
