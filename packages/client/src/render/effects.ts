@@ -8,12 +8,12 @@ import { customTexture } from './textures.ts';
 
 export const EFFECTS = {
   /** Muzzle blast lifetime and size, metres. */
-  blastMs: 90,
-  blastSize: 0.95,
+  blastMs: 110,
+  blastSize: 1.4,
   smokeMs: 700,
   smokeSize: 0.45,
   sparkMs: 160,
-  sparkSize: 0.35,
+  sparkSize: 0.45,
   /** Blood pool radius and how long it takes to spread. */
   poolRadius: 0.75,
   poolGrowMs: 1400,
@@ -21,15 +21,15 @@ export const EFFECTS = {
   poolMs: 60_000,
   /** Explosions: core flash, fireballs, smoke and flying sparks. Sizes scale with blast radius. */
   boomMs: 260,
-  fireMs: 650,
+  fireMs: 800,
   boomSmokeMs: 2200,
   debrisMs: 700,
-  debrisSpeed: 7,
+  debrisSpeed: 10,
   gravity: 9,
   scorchMs: 90_000,
   /** Flamethrower: flame balls per shot, how long they take to reach the end. */
-  jetFlames: 7,
-  jetMs: 320,
+  jetFlames: 16,
+  jetMs: 450,
   /** Laser and taser bolts. */
   beamMs: 140,
   beamWidth: 0.05,
@@ -41,7 +41,48 @@ export const EFFECTS = {
   puffMs: 900,
   /** Rocket exhaust puffs. */
   trailMs: 900,
+  /** Flames spat forward from a muzzle, m/s. */
+  muzzleSpit: 9,
+  /** Comic sound-effect words: how long they pop for, and their height in metres. */
+  wordMs: 750,
+  wordSize: 0.55,
+  /** Shock ring on the floor under a blast, as a multiple of its radius. */
+  ringScale: 3,
+  ringMs: 450,
 };
+
+/** A comic sound-effect word ("BLAM!") as a texture: chunky letters, ink outline, a burst behind. */
+function wordTexture(word: string, fill: string): THREE.Texture {
+  return customTexture(`word:${word}:${fill}`, 256, 128, (g) => {
+    const c = g.ctx;
+    c.translate(128, 64);
+    // Jagged burst.
+    c.beginPath();
+    const spikes = 14;
+    for (let i = 0; i <= spikes * 2; i++) {
+      const r = i % 2 ? 40 + g.rand() * 8 : 60 + g.rand() * 10;
+      const a = (i / (spikes * 2)) * Math.PI * 2;
+      c.lineTo(Math.cos(a) * r * 1.9, Math.sin(a) * r);
+    }
+    c.closePath();
+    c.fillStyle = 'rgba(255,255,255,0.92)';
+    c.fill();
+    c.lineWidth = 4;
+    c.strokeStyle = '#111';
+    c.stroke();
+    c.rotate(-0.12);
+    const size = Math.min(56, 300 / Math.max(4, word.length));
+    c.font = `900 ${size}px Impact, 'Arial Black', sans-serif`;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.lineJoin = 'round';
+    c.lineWidth = 9;
+    c.strokeStyle = '#111';
+    c.strokeText(word, 0, 2);
+    c.fillStyle = fill;
+    c.fillText(word, 0, 2);
+  });
+}
 
 function glowTexture(key: string, inner: string, mid: string): THREE.Texture {
   return customTexture(key, 32, 32, (g) => {
@@ -222,7 +263,7 @@ export class Effects {
     const m = new THREE.Mesh(this.quad, (this.mats[kind] as THREE.MeshBasicMaterial).clone());
     m.position.copy(pos);
     m.scale.setScalar(size);
-    m.rotation.z = Math.random() * Math.PI * 2;
+    m.userData.spin = Math.random() * Math.PI * 2;
     m.userData.billboard = true;
     this.group.add(m);
     return m;
@@ -237,6 +278,15 @@ export class Effects {
       blast.scale.setScalar(EFFECTS.blastSize * (0.7 + t * 0.6));
       (blast.material as THREE.MeshBasicMaterial).opacity = 1 - t;
     });
+    for (let i = 0; i < 3; i++)
+      this.particle(
+        'flame',
+        at.clone(),
+        dir.clone().multiplyScalar(EFFECTS.muzzleSpit * (0.6 + i * 0.3)),
+        0.35 - i * 0.07,
+        EFFECTS.blastMs * 1.4,
+        0.6,
+      );
     const smoke = this.sprite('smoke', at.clone().addScaledVector(dir, 0.1), EFFECTS.smokeSize);
     const drift = dir
       .clone()
@@ -252,10 +302,42 @@ export class Effects {
 
   /** Sparks where a shot ended. */
   impact(at: THREE.Vector3): void {
+    for (let i = 0; i < 6; i++) {
+      const v = new THREE.Vector3(Math.random() - 0.5, Math.random(), Math.random() - 0.5)
+        .normalize()
+        .multiplyScalar(3 + Math.random() * 3);
+      this.particle('spark', at.clone(), v, 0.12, EFFECTS.sparkMs * 2.5, 0.5, EFFECTS.gravity);
+    }
+    this.particle('smoke', at.clone(), new THREE.Vector3(0, 0.3, 0), 0.25, 600, 2.5, 0, 0.7);
     const s = this.sprite('spark', at, EFFECTS.sparkSize);
     this.add(s, EFFECTS.sparkMs, (t) => {
       (s.material as THREE.MeshBasicMaterial).opacity = 1 - t;
       s.scale.setScalar(EFFECTS.sparkSize * (1 - t * 0.5));
+    });
+  }
+
+  /** A comic sound-effect word popping up at `at`. */
+  word(text: string, at: THREE.Vector3, fill = '#ffd000', scale = 1): void {
+    const m = new THREE.Mesh(
+      this.quad,
+      new THREE.MeshBasicMaterial({
+        map: wordTexture(text, fill),
+        transparent: true,
+        depthWrite: false,
+        depthTest: false,
+      }),
+    );
+    m.renderOrder = 10;
+    m.position.copy(at);
+    m.userData.billboard = true;
+    this.group.add(m);
+    const size = EFFECTS.wordSize * scale;
+    this.add(m, EFFECTS.wordMs, (t) => {
+      // Pop in big, settle, then fade and drift up.
+      const pop = t < 0.15 ? 0.4 + (t / 0.15) * 0.8 : 1.2 - Math.min(0.2, (t - 0.15) * 0.5);
+      m.scale.set(size * 2 * pop, size * pop, 1);
+      m.position.y = at.y + t * 0.3;
+      (m.material as THREE.MeshBasicMaterial).opacity = t > 0.7 ? (1 - t) / 0.3 : 1;
     });
   }
 
@@ -285,20 +367,20 @@ export class Effects {
   /** A blast of radius `radius` at `at`, with a scorch mark on the floor at `floorY`. */
   explosion(at: THREE.Vector3, radius: number, floorY: number): void {
     const r = Math.max(0.6, radius);
-    const core = this.sprite('blast', at, r * 1.2);
+    const core = this.sprite('blast', at, r * 1.8);
     this.add(core, EFFECTS.boomMs, (t) => {
-      core.scale.setScalar(r * (1.2 + t * 1.3));
+      core.scale.setScalar(r * (1.8 + t * 2));
       (core.material as THREE.MeshBasicMaterial).opacity = 1 - t;
     });
     const rand = () =>
       new THREE.Vector3(Math.random() - 0.5, Math.random() - 0.5, Math.random() - 0.5);
-    for (let i = 0; i < 9; i++) {
-      const off = rand().multiplyScalar(r * 0.8);
+    for (let i = 0; i < 18; i++) {
+      const off = rand().multiplyScalar(r * 0.9);
       this.particle(
         'flame',
         at.clone().add(off),
-        off.clone().multiplyScalar(1.5),
-        r * 0.7,
+        off.clone().multiplyScalar(3.5),
+        r * 0.75,
         EFFECTS.fireMs * (0.7 + Math.random() * 0.5),
         2,
       );
@@ -324,6 +406,25 @@ export class Effects {
       v.y = Math.abs(v.y) + 1.5;
       this.particle('spark', at.clone(), v, 0.18, EFFECTS.debrisMs, 0.5, EFFECTS.gravity);
     }
+    // Shock ring racing out across the floor.
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(0.8, 1, 32),
+      new THREE.MeshBasicMaterial({
+        color: 0xfff0c0,
+        transparent: true,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      }),
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(at.x, floorY + 0.05, at.z);
+    this.group.add(ring);
+    this.add(ring, EFFECTS.ringMs, (t) => {
+      ring.scale.setScalar(0.2 + r * EFFECTS.ringScale * Math.sqrt(t));
+      (ring.material as THREE.MeshBasicMaterial).opacity = 1 - t;
+    });
+    this.word('KA-BOOM!', at.clone().add(new THREE.Vector3(0, r * 0.6, 0)), '#ffd000', 2.2);
     const scorch = new THREE.Mesh(this.quad, (this.mats.scorch as THREE.MeshBasicMaterial).clone());
     scorch.rotation.x = -Math.PI / 2;
     scorch.rotation.z = Math.random() * Math.PI * 2;
@@ -534,7 +635,7 @@ export class Effects {
       }
       l.update(t);
       if (l.obj.userData.billboard) {
-        const z = l.obj.rotation.z;
+        const z = (l.obj.userData.spin as number | undefined) ?? 0;
         l.obj.quaternion.copy(camera.quaternion);
         l.obj.rotateZ(z);
       }

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { LitMeshBuilder } from './lit-mesh.ts';
-import { AvatarRig } from './avatars.ts';
+import { AvatarRig, GAME_ART_STYLE } from './avatars.ts';
+import { InkPass } from './ink.ts';
 import { buildFurniture, FURNITURE_ANIM, fillTray, type FurnitureView } from './furniture.ts';
 import { itemModel } from './models.ts';
 import { buildRoomShells, flatLight, MeshSet, roomLight, texturedMaterial } from './rooms.ts';
@@ -64,6 +65,24 @@ const DEATH_CAM = { fall: 0.6, floorEye: 0.25, roll: 1.25, pitch: 0.25 };
 
 /** View shake from blasts (metres of jitter at point blank, fading out by `boomRange`) and stuns. */
 const SHAKE = { boom: 0.25, boomRange: 12, stunned: 0.04, decay: 0.9 };
+/** Rapid fire shows its word at most this often, ms. */
+const WORD_GAP_MS = 600;
+/** Comic sound-effect words for each gun: the word and its colour. */
+const SHOT_WORDS: Partial<Record<WeaponKind, [string, string]>> = {
+  handgun: ['BANG!', '#ffd000'],
+  revolver: ['BLAM!', '#ffd000'],
+  shotgun: ['KA-BLAM!', '#ff8a00'],
+  smg: ['RAT-A-TAT!', '#ffd000'],
+  taser: ['ZZZAP!', '#80d0ff'],
+  laser: ['PEW!', '#ff4060'],
+  flamethrower: ['FWOOSH!', '#ff7a00'],
+  blowgun: ['PFFT!', '#90d040'],
+  rpg: ['WHOOSH!', '#ffd000'],
+  fartGun: ['BRAAAP!', '#a0c040'],
+  webShooter: ['THWIP!', '#ffffff'],
+  chickenGun: ['BAWK!', '#ffffff'],
+};
+
 /** Proximity mines are drawn a bit bigger than life so they read on the floor. */
 const MINE_SCALE = 1.5;
 /** Woozy sway, radians. */
@@ -96,6 +115,8 @@ export class GameScene {
   /** Your own status effects, for swaying and shaking the view. */
   private selfFx: EffectTimes = { burning: 0, stunned: 0, poisoned: 0, woozy: 0, webbed: 0 };
   private shakeAmount = 0;
+  /** When each gun last showed its comic word, so rapid fire doesn't stack them. */
+  private lastWord = new Map<string, number>();
   private roomGroups: THREE.Group[] = [];
   private doors: DoorView[] = [];
   private floorItemMeshes = new Map<number, THREE.Group>();
@@ -128,6 +149,8 @@ export class GameScene {
   private building: Building | null = null;
   private mats = new Map<number, THREE.Material>();
   private fog = new THREE.Fog(COLORS.dark, 8, 26);
+  /** Comic ink lines over the world, when the comic art style is on. */
+  private ink: InkPass | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
     this.movers = new Movers(this.effects);
@@ -137,6 +160,7 @@ export class GameScene {
       powerPreference: 'high-performance',
     });
     this.renderer.setPixelRatio(1);
+    if (GAME_ART_STYLE === 'comic') this.ink = new InkPass(this.renderer);
     this.setupScene();
     this.resize();
     window.addEventListener('resize', () => this.resize());
@@ -247,6 +271,15 @@ export class GameScene {
   shotFx(from: Vec3, to: Vec3, mine: boolean, weapon: WeaponKind): void {
     const a = new THREE.Vector3(from.x, from.y, from.z);
     const b = new THREE.Vector3(to.x, to.y, to.z);
+    const word = SHOT_WORDS[weapon];
+    const now = performance.now();
+    const key = `${weapon}:${mine}`;
+    if (word && now - (this.lastWord.get(key) ?? 0) > WORD_GAP_MS) {
+      this.lastWord.set(key, now);
+      // Over the shooter's gun when it's someone else; out where it lands when it's yours.
+      const at = mine ? a.clone().lerp(b, 0.6) : a.clone();
+      this.effects.word(word[0], at.add(new THREE.Vector3(0, 0.45, 0)), word[1], mine ? 0.7 : 1);
+    }
     switch (weapon) {
       case 'flamethrower':
         return this.effects.flameJet(a, b);
@@ -323,7 +356,7 @@ export class GameScene {
       }
       if (t.pos) {
         // A proximity mine on the floor, with a coloured ring saying whose it is.
-        const mine = propModel('proxMineTrap');
+        const mine = propModel('proxMine');
         mine.scale.setScalar(MINE_SCALE);
         mine.position.set(t.pos.x, t.pos.y, t.pos.z);
         g.add(mine);
@@ -404,6 +437,7 @@ export class GameScene {
     const h = window.innerHeight;
     const lines = Math.min(INTERNAL_LINES, h);
     this.renderer.setSize(Math.round((lines * w) / h), lines, false);
+    this.ink?.setSize(Math.round((lines * w) / h), lines);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.viewCamera.aspect = w / h;
@@ -777,6 +811,10 @@ export class GameScene {
     );
     this.viewModel.visible = !this.selfIsDead;
     this.effects.update(now, this.camera);
+    if (this.ink) {
+      this.ink.render(this.renderer, this.scene, this.camera, [this.viewScene, this.viewCamera]);
+      return;
+    }
     this.renderer.clear();
     this.renderer.render(this.scene, this.camera);
     // Held weapon on top, so it never clips into walls.

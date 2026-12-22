@@ -114,11 +114,11 @@ export function muzzleFlash(): THREE.Group {
     side: THREE.DoubleSide,
   });
   const g = new THREE.Group();
-  const front = new THREE.Mesh(new THREE.PlaneGeometry(0.34, 0.34), mat);
+  const front = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.5), mat);
   g.add(front);
   for (const r of [0, Math.PI / 2]) {
-    const side = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 0.18), mat);
-    side.position.z = -0.12;
+    const side = new THREE.Mesh(new THREE.PlaneGeometry(0.75, 0.26), mat);
+    side.position.z = -0.22;
     side.rotation.set(0, Math.PI / 2, r);
     g.add(side);
   }
