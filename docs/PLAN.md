@@ -26,13 +26,13 @@ Matt's character and mcguffin lists are in [CONTENT.md](CONTENT.md), with the 4 
 
 ## 2. Game summary
 
-1v1 networked, first person, low-poly retro shooter with a heavy emphasis on booby traps. Two spies search an 18-room building (3 floors of 3x2 rooms; it was 3x3x3, then 9 rooms after Matt's first playtest, then 18 after playtest 3 on 2026-12-22) for 4 mcguffins. Whoever holds all 4 and reaches the helicopter on the roof wins.
+Networked (2 to 6 spies, free-for-all; 1v1 until 2026-12-22), first person, low-poly retro shooter with a heavy emphasis on booby traps. The spies search an 18-room building (3 floors of 3x2 rooms; it was 3x3x3, then 9 rooms after Matt's first playtest, then 18 after playtest 3 on 2026-12-22) for 4 mcguffins. Whoever holds all 4 and reaches the helicopter on the roof wins.
 
 Agreed in the interview:
 
 - Browser first (desktop and phone browser), iPhone app wrapper only if the game turns out fun.
 - Three.js + TypeScript client, authoritative Node WebSocket server.
-- Real 1v1 networking from the first milestone. Solo practice is a match with one player.
+- Real 1v1 networking from the first milestone. Solo practice is a match with one player. Since 2026-12-22 a room holds up to 6 spies: it starts when at least 2 are in and all are ready, and more can join while the match runs (the room model from trampoline-skate; the server stays authoritative).
 - First person with full look and aim (yaw and pitch; pitch added after the first playtest so you can look down at rugs). Keyboard + mouse on desktop.
 - 100 HP. On death, respawn in a random room after about 10 s. Everything you carried stays in the room where you died, inside a container.
 - Match timer is optional, chosen when creating the match. On expiry, most mcguffins wins.
@@ -163,7 +163,7 @@ Tooling: Vite for the client, `tsx` or a plain `tsc` build for the server, Vites
 
 ### 6.3 Networking
 
-- Transport: WebSocket (`ws` on the server). JSON messages in M1 behind a codec interface, so a binary format can replace it if bandwidth ever matters. With two players it will not.
+- Transport: WebSocket (`ws` on the server). JSON messages in M1 behind a codec interface, so a binary format can replace it if bandwidth ever matters. With up to six players it is still small.
 - Server tick 30 Hz, snapshots to each client at 20 Hz.
 - Own movement: client-side prediction with sequence-numbered inputs and reconciliation against the server's acknowledged state.
 - Opponent: interpolated about 100 ms in the past.

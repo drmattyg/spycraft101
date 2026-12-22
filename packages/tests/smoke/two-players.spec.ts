@@ -163,4 +163,13 @@ test('two players join, move, open a door, and use the map', async ({ browser })
   await a.screenshot({ path: `${SHOTS}/7-crafting.png` });
   await a.keyboard.press('Tab');
   await expect(a.locator('#bag')).toBeHidden();
+
+  // A third spy opens the same link mid-match and drops straight in.
+  const c = await (await browser.newContext()).newPage();
+  await c.goto(`/?m=${code}`);
+  await expect(c.locator('#join-code')).toHaveValue(code);
+  await c.click('#join');
+  await expect.poll(async () => (await state(c)).phase, { timeout: 15000 }).toBe('playing');
+  await expect.poll(async () => (await state(c)).server).not.toBeNull();
+  await c.screenshot({ path: `${SHOTS}/8-third-spy.png` });
 });

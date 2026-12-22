@@ -241,7 +241,10 @@ export class MatchSim {
 
   addPlayer(id: string, avatar: AvatarId): SimPlayer {
     const b = this.building;
-    const spawn = b.spawns[this.players.size % b.spawns.length]!;
+    // The first spawn whose room is empty; a late joiner in a full ground floor
+    // starts in a random empty room instead.
+    const occupied = new Set([...this.players.values()].map((q) => roomAt(q.state.pos)));
+    const spawn = b.spawns.find((sp) => !occupied.has(roomAt(sp))) ?? this.emptyRoomCentre(null);
     // Face a door of the spawn room.
     const door = doorsOfRoom(b, roomAt(spawn))[0];
     const c = door
@@ -732,18 +735,42 @@ export class MatchSim {
     if (by && by !== p) by.events.push({ t: 'killed', victim: p.id });
   }
 
-  private respawn(p: SimPlayer): void {
-    // A random room on any floor, avoiding rooms with someone in them.
+  /** The centre of a random room on any floor with nobody else in it. */
+  private emptyRoomCentre(p: SimPlayer | null): Vec3 {
     const occupied = new Set(
       [...this.players.values()].filter((q) => q !== p).map((q) => roomAt(q.state.pos)),
     );
     const rooms = this.building.rooms.filter((r) => !occupied.has(r.index));
     const r = this.rng.pick(rooms.length ? rooms : this.building.rooms);
-    const pos = {
+    return {
       x: (r.bounds.min.x + r.bounds.max.x) / 2,
       y: r.bounds.min.y,
       z: (r.bounds.min.z + r.bounds.max.z) / 2,
     };
+  }
+
+  /**
+   * A spy leaves the match for good: whatever they carried stays where they
+   * stood, in a bag like a dead spy's, so no mcguffin is lost.
+   */
+  removePlayer(id: string): void {
+    const p = this.players.get(id);
+    if (!p) return;
+    if (p.inventory.length) {
+      this.bags.push({
+        id: this.nextItemId++,
+        pos: { ...p.state.pos },
+        room: roomAt(p.state.pos),
+        items: p.inventory,
+      });
+    }
+    p.inventory = [];
+    this.players.delete(id);
+  }
+
+  private respawn(p: SimPlayer): void {
+    // A random room on any floor, avoiding rooms with someone in them.
+    const pos = this.emptyRoomCentre(p);
     p.state = newMover(pos, this.rng.next() * Math.PI * 2 - Math.PI);
     p.hp = TUNING.combat.maxHp;
     p.dead = false;

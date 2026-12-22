@@ -2,6 +2,7 @@ import {
   MatchSim,
   TUNING,
   makeItem,
+  AVATAR_IDS,
   type ActionMsg,
   type ItemKind,
   type AvatarId,
@@ -55,18 +56,46 @@ export class Match {
     return this.players.size >= (this.solo ? 1 : TUNING.lobby.maxPlayers);
   }
 
+  /**
+   * Joins the room. Like trampoline-skate's rooms, you can join at any time:
+   * in the lobby, mid-match (your spy drops into an empty room at once), or on
+   * the results screen (you are in the rematch). Each spy is a different
+   * character, so a taken pick becomes the first free one.
+   */
   add(link: PlayerLink, avatar: AvatarId): boolean {
-    if (this.isFull || this.phase !== 'lobby') return false;
-    this.players.set(link.id, {
+    if (this.isFull || this.phase === 'closed') return false;
+    const taken = new Set([...this.players.values()].map((p) => p.avatar));
+    const pick = taken.has(avatar) ? (AVATAR_IDS.find((a) => !taken.has(a)) ?? avatar) : avatar;
+    const p: MatchPlayer = {
       id: link.id,
       link,
       dropTimer: null,
-      avatar,
-      ready: false,
+      avatar: pick,
+      ready: this.phase !== 'lobby',
       inputs: [],
-    });
-    this.broadcastLobby();
+    };
+    this.players.set(link.id, p);
+    if (this.phase === 'lobby') this.broadcastLobby();
+    else if (this.phase === 'playing') this.dropIn(p);
+    else this.broadcastEnd();
     return true;
+  }
+
+  /** A late joiner's spy enters the running match. */
+  private dropIn(p: MatchPlayer): void {
+    const sim = this.sim!;
+    const sp = sim.addPlayer(p.id, p.avatar);
+    p.link?.send({
+      t: 'matchStart',
+      seed: this.seed,
+      you: { id: p.id, state: sp.state },
+      ackSeq: 0,
+    });
+  }
+
+  /** Players needed before a match can start: 1 solo, else 2. */
+  private get minPlayers(): number {
+    return this.solo ? 1 : TUNING.lobby.minPlayers;
   }
 
   remove(id: string): void {
@@ -74,15 +103,16 @@ export class Match {
     if (!p) return;
     if (p.dropTimer) clearTimeout(p.dropTimer);
     this.players.delete(id);
+    this.rematchVotes.delete(id);
+    // Their spy leaves too; what they carried stays behind in a bag.
+    if (this.phase === 'playing' || this.phase === 'ended') this.sim?.removePlayer(id);
     if (this.players.size === 0) {
       this.close();
       return;
     }
     if (this.phase === 'lobby') this.broadcastLobby();
-    if (this.phase === 'ended') {
-      this.rematchVotes.delete(id);
-      this.broadcastEnd();
-    }
+    if (this.phase === 'lobby') this.maybeStart();
+    if (this.phase === 'ended') this.maybeRematch();
   }
 
   setReady(id: string): void {
@@ -90,8 +120,13 @@ export class Match {
     if (!p || this.phase !== 'lobby') return;
     p.ready = true;
     this.broadcastLobby();
+    this.maybeStart();
+  }
+
+  /** Starts once at least two spies (one solo) are in and everyone is ready. */
+  private maybeStart(): void {
     const everyone = [...this.players.values()];
-    if (this.isFull && everyone.every((q) => q.ready)) this.start();
+    if (everyone.length >= this.minPlayers && everyone.every((q) => q.ready)) this.start();
   }
 
   queueInputs(id: string, cmds: InputCommand[]): void {
@@ -181,8 +216,13 @@ export class Match {
   rematch(id: string): void {
     if (this.phase !== 'ended' || !this.players.has(id)) return;
     this.rematchVotes.add(id);
-    const need = this.solo ? 1 : TUNING.lobby.maxPlayers;
-    if (this.players.size === need && this.rematchVotes.size === need) {
+    this.maybeRematch();
+  }
+
+  /** Once everyone still here has asked, start again on a new building. */
+  private maybeRematch(): void {
+    const n = this.players.size;
+    if (n >= this.minPlayers && [...this.players.keys()].every((id) => this.rematchVotes.has(id))) {
       ({ seed: this.seed, itemSeed: this.itemSeed } = this.newSeeds());
       this.start();
     } else {

@@ -80,18 +80,51 @@ describe('two bots over a real server', () => {
     b.close();
   });
 
-  it('rejects a third player and unknown codes', async () => {
+  it('fits six spies, gives each a different character, and rejects a seventh (multiplayer)', async () => {
+    const bots = Array.from({ length: 7 }, () => new Bot(url));
+    await Promise.all(bots.map((b) => b.connect()));
+    const [host, ...rest] = bots;
+    host!.send({ t: 'createMatch', avatar: 'walther', solo: false });
+    const { code } = await host!.waitFor('lobbyState');
+    for (const b of rest.slice(0, 5)) {
+      b.send({ t: 'joinMatch', code, avatar: 'walther' });
+      await b.waitFor('lobbyState');
+    }
+    const lobby = await host!.waitFor('lobbyState', (m) => m.players.length === 6);
+    expect(new Set(lobby.players.map((p) => p.avatar)).size).toBe(6);
+    const seventh = rest[5]!;
+    seventh.send({ t: 'joinMatch', code, avatar: 'ginger' });
+    expect((await seventh.waitFor('error')).message).toMatch(/full/);
+    seventh.send({ t: 'joinMatch', code: 'ZZZZ', avatar: 'ginger' });
+    await seventh.waitFor('error', (m) => m.message.includes('ZZZZ'));
+    for (const bot of bots) bot.close();
+  });
+
+  it('starts with two ready spies and lets a third drop in mid-match (multiplayer)', async () => {
     const [a, b, c] = [new Bot(url), new Bot(url), new Bot(url)];
     await Promise.all([a.connect(), b.connect(), c.connect()]);
     a.send({ t: 'createMatch', avatar: 'walther', solo: false });
     const { code } = await a.waitFor('lobbyState');
     b.send({ t: 'joinMatch', code, avatar: 'ginger' });
     await b.waitFor('lobbyState');
-    c.send({ t: 'joinMatch', code, avatar: 'ginger' });
-    expect((await c.waitFor('error')).message).toMatch(/full/);
-    c.send({ t: 'joinMatch', code: 'ZZZZ', avatar: 'ginger' });
-    await c.waitFor('error', (m) => m.message.includes('ZZZZ'));
-    for (const bot of [a, b, c]) bot.close();
+    a.send({ t: 'ready' });
+    b.send({ t: 'ready' });
+    await Promise.all([a.waitFor('matchStart'), b.waitFor('matchStart')]);
+    c.send({ t: 'joinMatch', code, avatar: 'foxy' });
+    const start = await c.waitFor('matchStart');
+    const snap = await c.waitFor('snapshot');
+    expect(snap.me.hp).toBe(TUNING.combat.maxHp);
+    // Three spies, three different starting rooms.
+    const rooms = new Set(
+      [a, b].map((x) => roomAt(x.snapshot!.you.pos)).concat(roomAt(start.you.state.pos)),
+    );
+    expect(rooms.size).toBe(3);
+    // The third spy leaving does not end the match for the others.
+    c.close();
+    await a.waitFor('snapshot');
+    expect(a.messages.some((m) => m.t === 'matchEnd')).toBe(false);
+    a.close();
+    b.close();
   });
 
   it('solo practice starts with one ready player', async () => {

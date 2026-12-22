@@ -454,8 +454,17 @@ export function generateBuilding(seed: number): Building {
     }
   }
 
-  // Opposite corners of the ground floor, in the room centres.
-  const spawnRooms = [rooms[roomIndex(0, 0, 0)]!, rooms[roomIndex(NX - 1, NZ - 1, 0)]!];
+  // One spawn per ground-floor room, in the room centres. The first two are
+  // opposite corners, then the other corners, then the rest, so a small game spreads out.
+  const corners = [
+    roomIndex(0, 0, 0),
+    roomIndex(NX - 1, NZ - 1, 0),
+    roomIndex(NX - 1, 0, 0),
+    roomIndex(0, NZ - 1, 0),
+  ];
+  const order = [...new Set(corners)];
+  for (const r of rooms) if (r.floor === 0 && !order.includes(r.index)) order.push(r.index);
+  const spawnRooms = order.map((i) => rooms[i]!);
   const spawns = spawnRooms.map((r) => ({
     x: (r.bounds.min.x + r.bounds.max.x) / 2,
     y: r.bounds.min.y,
