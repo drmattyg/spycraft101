@@ -118,7 +118,12 @@ export function waitingRoom(
       ),
     ),
   );
-  const need = state.solo ? '' : state.players.length < 2 ? 'Waiting for an opponent to join…' : '';
+  const max = TUNING.lobby.maxPlayers;
+  const need = state.solo
+    ? ''
+    : state.players.length < TUNING.lobby.minPlayers
+      ? `Waiting for another spy to join (up to ${max})…`
+      : `${state.players.length} of up to ${max} spies. Starts when everyone is ready; more can join during the match.`;
   root.replaceChildren(
     el(
       'div',
@@ -145,20 +150,25 @@ export function endScreen(
   solo: boolean,
   onRematch: () => void,
 ): void {
-  const theirs = end.scores.find((s) => s.id !== myId);
+  const winner = end.scores.find((s) => s.id === end.winner);
   const title =
     end.winner === null ? 'Draw' : end.winner === myId ? 'Mission accomplished' : 'Mission failed';
   const how =
     end.reason === 'escaped'
       ? end.winner === myId
         ? 'You escaped in the helicopter with all four mcguffins.'
-        : `${theirs ? AVATARS[theirs.avatar].name : 'Your opponent'} escaped in the helicopter.`
+        : `${winner ? AVATARS[winner.avatar].name : 'Another spy'} escaped in the helicopter.`
       : 'Time ran out. Most mcguffins wins.';
   const asked = end.rematch.includes(myId);
   const theyAsked = end.rematch.some((id) => id !== myId);
+  const waiting = end.scores.length - end.rematch.length;
   const button = el('button', {
     id: 'rematch',
-    textContent: asked ? 'Waiting for opponent…' : theyAsked ? 'Accept rematch' : 'Rematch',
+    textContent: asked
+      ? `Waiting for ${waiting} more spy${waiting === 1 ? '' : 's'}…`
+      : theyAsked
+        ? 'Accept rematch'
+        : 'Rematch',
     disabled: asked,
   });
   button.addEventListener('click', onRematch);
@@ -178,7 +188,10 @@ export function endScreen(
       el('ul', { className: 'players' }, ...scores),
       solo || !theyAsked || asked
         ? ''
-        : el('p', { className: 'sub', textContent: 'Your opponent wants a rematch.' }),
+        : el('p', {
+            className: 'sub',
+            textContent: `${end.rematch.length} spy${end.rematch.length === 1 ? ' wants' : 's want'} a rematch.`,
+          }),
       button,
     ),
   );

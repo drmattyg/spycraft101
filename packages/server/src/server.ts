@@ -146,7 +146,7 @@ export function startServer(opts: ServerOptions): Promise<RunningServer> {
           if (!m) {
             link.send({ t: 'error', message: `No match with code ${msg.code}.` });
           } else if (!m.add(link, msg.avatar)) {
-            link.send({ t: 'error', message: `Match ${msg.code} is full or already started.` });
+            link.send({ t: 'error', message: `Match ${msg.code} is full (6 spies).` });
           } else {
             s.match = m;
           }

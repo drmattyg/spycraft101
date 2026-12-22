@@ -42,7 +42,10 @@ export const TUNING = {
     codeLength: 4,
     /** No I or O, to avoid confusion with 1 and 0. */
     codeAlphabet: 'ABCDEFGHJKLMNPQRSTUVWXYZ',
-    maxPlayers: 2,
+    /** Spies in one room (Matt, 2026-12-22: up to 6). */
+    maxPlayers: 6,
+    /** Spies needed to start a non-solo match; more can join while it runs. */
+    minPlayers: 2,
   },
   building: {
     /** Rooms along x and z on each floor (Matt, 2026-12-21: 3 floors; playtest 3 asked for about 2x the rooms, so 3x2 per floor = 18). */

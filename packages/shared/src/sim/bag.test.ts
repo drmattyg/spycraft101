@@ -69,3 +69,26 @@ describe('mcguffin detector', () => {
     expect(s.snapshotFor('a')!.me.detector).toBeNull();
   });
 });
+
+describe('a spy leaving the match', () => {
+  it('leaves what they carried behind in a bag', () => {
+    const s = new MatchSim(1234, 99);
+    s.addPlayer('a', 'walther');
+    s.addPlayer('b', 'ginger');
+    s.giveItem('a', makeItem(0, 'gizmo'));
+    const before = s.bags.length;
+    s.removePlayer('a');
+    expect(s.players.has('a')).toBe(false);
+    expect(s.bags.length).toBe(before + 1);
+    expect(s.bags.at(-1)!.items.some((i) => i.kind === 'gizmo')).toBe(true);
+  });
+
+  it('starts six spies in six different ground-floor rooms', () => {
+    const s = new MatchSim(1234, 99);
+    const ids = ['a', 'b', 'c', 'd', 'e', 'f'];
+    ids.forEach((id) => s.addPlayer(id, 'walther'));
+    const rooms = ids.map((id) => roomAt(s.players.get(id)!.state.pos));
+    expect(new Set(rooms).size).toBe(6);
+    for (const r of rooms) expect(s.building.rooms[r]!.floor).toBe(0);
+  });
+});

@@ -27,7 +27,7 @@ const LEGEND: [string, string, string][] = [
 
 /**
  * The floors stacked like the building. Visited rooms are filled in with their
- * doors and ladders; every room holding a mcguffin gets a star. The opponent
+ * doors and ladders; every room holding a mcguffin gets a star. Other spies
  * is never shown.
  */
 export class MapView {
@@ -140,7 +140,7 @@ export class MapView {
     const mine = this.mcguffins.filter((m) => m.holder === 'you').length;
     const theirs = this.mcguffins.filter((m) => m.holder === 'opponent').length;
     c.fillStyle = '#ffd700';
-    c.fillText(`You carry ${mine}, the other spy carries ${theirs}`, PAD, ly);
+    c.fillText(`You carry ${mine}, other spies carry ${theirs}`, PAD, ly);
     c.fillStyle = '#e8e4d8';
     c.fillText('Tap the map or press M to close', PAD, ly + LEGEND_LINE);
     // You.
