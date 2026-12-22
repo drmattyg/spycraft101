@@ -100,9 +100,13 @@ export const TUNING = {
     /** Seconds to reload from an ammo box. */
     reloadSeconds: 1.2,
   },
+  /** Body armor: the share of one hit it stops, then it is spent. */
+  armor: { reduction: 0.25 },
   traps: {
     /** Seconds holding still to arm a trap. */
-    armTime: 3,
+    armTime: 1.5,
+    /** Damage by number of parts: a simple trap hurts, two parts nearly kill, three kill. */
+    levelDamage: [35, 85, 150],
     /** Seconds a scanner reveals the traps in your room. */
     scanSeconds: 10,
     /** Height above the floor that a door gun fires at. */

@@ -35,11 +35,10 @@ export const ITEMS = {
   propaneTank: { name: 'Propane tank', color: 0x3070c0 },
   explosive: { name: 'Plastic explosive', color: 0xd8d0a0 },
   battery: { name: 'Battery', color: 0x40a040 },
-  // Crafted traps, ready to place.
-  doorGunTrap: { name: 'Door-gun trap', color: 0xb03020 },
-  snapTrap: { name: 'Snap trap', color: 0xb03020 },
-  propaneTrap: { name: 'Propane trap', color: 0xb03020 },
-  proxMineTrap: { name: 'Proximity mine', color: 0xb03020 },
+  /** A crafted trap, ready to place; its parts are on the item. */
+  rigTrap: { name: 'Trap', color: 0xb03020 },
+  /** Worn as soon as you pick it up: takes a quarter off the next hit, then it is spent. */
+  armor: { name: 'Body armor', color: 0x4a5560 },
   /** Opens locked doors quietly and cracks wall safes. A use is spent on each success. */
   lockpick: { name: 'Lockpick', uses: 4, color: 0xb0b0c0 },
   /** Disarm a trap on a door or under a rug. A use is spent on each attempt. */
@@ -72,6 +71,8 @@ export interface Item {
   kind: ItemKind;
   /** Uses left, for items that have them. */
   uses?: number;
+  /** A crafted trap's parts. */
+  parts?: ItemKind[];
 }
 
 /** How many of each item a match scatters around the building. */
@@ -91,12 +92,13 @@ export const ITEM_SPAWNS: { kind: ItemKind; count: number }[] = [
   { kind: 'fartGun', count: 2 },
   { kind: 'chickenGun', count: 2 },
   { kind: 'ammo', count: 10 },
-  { kind: 'string', count: 3 },
-  { kind: 'springSnap', count: 3 },
+  { kind: 'string', count: 4 },
+  { kind: 'springSnap', count: 4 },
   { kind: 'scanner', count: 2 },
   { kind: 'lockpick', count: 3 },
   { kind: 'snippers', count: 3 },
-  { kind: 'propaneTank', count: 3 },
-  { kind: 'explosive', count: 2 },
-  { kind: 'battery', count: 2 },
+  { kind: 'propaneTank', count: 4 },
+  { kind: 'explosive', count: 4 },
+  { kind: 'armor', count: 4 },
+  { kind: 'battery', count: 3 },
 ];

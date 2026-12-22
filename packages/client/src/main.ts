@@ -9,13 +9,12 @@ import {
   FURNITURE,
   ITEMS,
   MCGUFFINS,
-  RECIPES,
   isMcguffin,
-  TRAPS,
   WEAPONS,
   findFurniture,
   ringAngle,
-  trapOfItem,
+  trapName,
+  trapParts,
   weaponOfItem,
   findTarget,
   generateBuilding,
@@ -94,6 +93,9 @@ const socket = new GameSocket();
 // Lets smoke tests send test-server messages (debugGive); a normal server ignores them.
 (window as unknown as { __send: (m: ClientMessage) => void }).__send = (m) => socket.send(m);
 const input = new InputController(canvas);
+// Lets smoke tests look up or down without a captured mouse.
+(window as unknown as { __look: (pitch: number) => void }).__look = (pitch) =>
+  (input.actions.pitch = pitch);
 const sfx = new SoundBoard();
 if (input.touch) {
   document.body.classList.add('touch');
@@ -650,33 +652,27 @@ function equipSlot(n: number): void {
 function trapItem(): Item | undefined {
   if (me.placing) return inventory.find((i) => i.id === me.placing!.itemId);
   const sel = inventory.find((i) => i.id === selectedTrap);
-  return sel ?? inventory.find((i) => trapOfItem(i.kind));
+  // Crafted traps first, then dangerous parts on their own.
+  return (
+    sel ??
+    inventory.find((i) => i.kind === 'rigTrap') ??
+    inventory.find((i) => trapParts(i) !== null)
+  );
 }
 
+/** "Nasty trap", or a single part's own name. */
+function trapLabel(it: Item): string {
+  const parts = trapParts(it) ?? [];
+  return parts.length === 1 ? ITEMS[parts[0]!].name.toLowerCase() : trapName(parts).toLowerCase();
+}
+
+/** Looking down with a trap: where T puts it. Doors and containers say so in their own prompt. */
 function placePrompt(b: Building, mover: MoverState): string | null {
-  if (me.placing) {
-    const f = findFurniture(b, mover, 'any');
-    return f && f.kind !== 'rug'
-      ? `[T] mount the gun on the ${FURNITURE[f.kind].name.toLowerCase()}  [X] cancel`
-      : 'Door gun: aim at furniture in this room to mount the gun  [X] cancel';
-  }
   const t = trapItem();
-  const kind = t && trapOfItem(t.kind);
-  if (!kind) return null;
-  if (kind === 'snap' && findFurniture(b, mover, TRAPS.snap.anchors))
-    return '[T] hide the snap trap under this rug';
-  if (kind === 'proxMine') return '[T] drop the proximity mine at your feet';
-  if (kind === 'propane') {
-    const t = findTarget(b, mover, []);
-    const anchors: readonly string[] = TRAPS.propane.anchors;
-    if (
-      t?.kind === 'furniture' &&
-      anchors.includes(t.furniture.kind) &&
-      !openContainers.some((c) => c.furnitureId === t.furniture.id)
-    )
-      return `[T] hide the propane in the ${FURNITURE[t.furniture.kind].name.toLowerCase()}`;
-  }
-  return null;
+  if (!t || mover.pitch > -TUNING.player.lookDownPitch) return null;
+  return findFurniture(b, mover, ['rug'])
+    ? `[T] hide the ${trapLabel(t)} under the rug`
+    : `[T] set the ${trapLabel(t)} on the floor`;
 }
 
 /** Items showing in opened containers in a room, where they are drawn. */
@@ -730,7 +726,10 @@ function promptFor(b: Building, mover: MoverState): string {
       t.furniture.kind === 'painting'
         ? 'pick the wall safe behind the painting'
         : `open the ${name}`;
-    return `[E] ${what}`;
+    const ti = trapItem();
+    const hide =
+      ti && FURNITURE[t.furniture.kind].container ? `  [T] hide the ${trapLabel(ti)} in it` : '';
+    return `[E] ${what}${hide}`;
   }
   const d = doorStates[t.door.id];
   if (d?.broken) return 'Smashed door';
@@ -742,7 +741,7 @@ function promptFor(b: Building, mover: MoverState): string {
     return `[E] kick the locked door (loud)${key}${snip}`;
   }
   const ti = trapItem();
-  const rig = ti && trapOfItem(ti.kind) === 'doorGun' && !d?.open ? '  [T] rig the door gun' : '';
+  const rig = ti && !d?.open ? `  [T] rig the ${trapLabel(ti)} to it` : '';
   return `[E] ${d?.open ? 'close' : 'open'} door${key}${rig}${snip}`;
 }
 
@@ -800,7 +799,7 @@ const CONTROLS: [string, string, string][] = [
   ['Place trap', 'T', 'L'],
   ['Scanner', 'G', 'R'],
   ['Disarm a trap (snippers)', 'R', 'Right stick click'],
-  ['Bag and crafting', 'Tab or I (1-4 crafts a recipe)', '+ (d-pad crafts a recipe)'],
+  ['Bag and crafting', 'Tab or I', '+'],
   ['Cancel', 'X / Esc', 'Left stick click'],
   ['Map', 'M', '−'],
   ['Key card on the left', 'K shows or hides it', ''],
@@ -890,8 +889,8 @@ function drawPick(now: number): void {
   c.fillRect(W / 2 - 3, 2, 6, 26 + pick.rings.length * 20 - 8);
 }
 
-function craft(recipe: string): void {
-  socket.send({ t: 'action', kind: 'craft', recipe });
+function craft(parts: number[]): void {
+  socket.send({ t: 'action', kind: 'craft', parts });
 }
 
 const bagActions = {
@@ -977,11 +976,6 @@ function frame(now: number): void {
       if (me.placing) socket.send({ t: 'action', kind: 'cancelPlacement' });
       if (bag.open) toggleCraft();
       if (!helpPanel.hidden) toggleHelp();
-    }
-    if (p.startsWith('slot') && bag.open) {
-      const r = RECIPES[Number(p.slice(4)) - 1];
-      if (r) craft(r.id);
-      continue;
     }
     if (p === 'use') socket.send({ t: 'action', kind: 'use' });
     if (p === 'useKey') socket.send({ t: 'action', kind: 'useKey' });

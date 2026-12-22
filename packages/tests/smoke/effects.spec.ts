@@ -13,10 +13,13 @@ test('a proximity mine sets you on fire; the HUD says so', async ({ browser }) =
   await p.click('#solo');
   await p.click('#ready');
   await expect.poll(() => phase(p), { timeout: 15000 }).toBe('playing');
-  await send(p, { t: 'debugGive', kind: 'proxMineTrap' });
-  await expect(p.locator('#prompt')).toContainText('[T] drop the proximity mine');
+  // Plastic explosive works on its own as a simple trap: look down and press T.
+  await send(p, { t: 'debugGive', kind: 'explosive' });
+  await p.evaluate(() => (window as unknown as { __look: (p: number) => void }).__look(-1.2));
+  await expect(p.locator('#prompt')).toContainText(/\[T\] (set|hide) the plastic explosive/);
   await p.keyboard.press('KeyT');
-  await expect(p.locator('#feed')).toContainText('Proximity mine armed', { timeout: 6000 });
+  await expect(p.locator('#feed')).toContainText('Simple trap armed', { timeout: 6000 });
+  await p.evaluate(() => (window as unknown as { __look: (p: number) => void }).__look(0));
   // Walk away from it and back.
   await p.keyboard.down('KeyS');
   await p.waitForTimeout(700);

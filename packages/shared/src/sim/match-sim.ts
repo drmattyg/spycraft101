@@ -40,9 +40,16 @@ import {
   type WeaponDef,
   type WeaponKind,
 } from '../content/weapons.ts';
-import { positionAt, rayHitsCylinder, rayHitsCylinder3 } from './combat.ts';
-import { RECIPES, missingFor } from '../content/recipes.ts';
-import { TRAPS, trapOfItem, type TrapDef, type TrapKind } from '../content/traps.ts';
+import { positionAt, rayHitsCylinder3 } from './combat.ts';
+import {
+  trapBlast,
+  trapEffects,
+  trapName,
+  trapParts,
+  trapStyle,
+  validTrap,
+  type TrapKind,
+} from '../content/traps.ts';
 import type { TrapState } from '../protocol/messages.ts';
 import { findFurniture, findTarget, lookSpot } from './interact.ts';
 import {
@@ -83,10 +90,9 @@ interface Busy {
   /** Arming a trap: the trap item and where it goes. */
   arm?: {
     itemId: number;
-    kind: TrapKind;
+    parts: ItemKind[];
     door: DoorInfo | null;
     furniture: FurnitureInfo | null;
-    mount: FurnitureInfo | null;
     pos: Vec3 | null;
   };
   /** Disarming a floor spot (proximity mine). */
@@ -95,11 +101,13 @@ interface Busy {
 
 export interface PlacedTrap {
   id: number;
+  /** Its look, from its strongest part. */
   kind: TrapKind;
+  parts: ItemKind[];
   owner: string;
   door: DoorInfo | null;
+  /** A rug (stepped on) or a container (opened). */
   furniture: FurnitureInfo | null;
-  mount: FurnitureInfo | null;
   /** Where a floor trap lies. */
   pos: Vec3 | null;
   /** Tick a beeping mine goes off, or null. */
@@ -663,7 +671,7 @@ export class MatchSim {
         }
         amount = Math.min(amount, p.hp - d.floorHp);
       }
-      this.damage(p, amount, e.by === null ? null : (this.players.get(e.by) ?? null));
+      this.damage(p, amount, e.by === null ? null : (this.players.get(e.by) ?? null), false);
     }
   }
 
@@ -683,8 +691,14 @@ export class MatchSim {
     this.noise(p, 'extinguisher', roomAt(p.state.pos), 1);
   }
 
-  private damage(victim: SimPlayer, raw: number, by: SimPlayer | null): void {
+  private damage(victim: SimPlayer, raw: number, by: SimPlayer | null, armored = true): void {
     if (victim.dead) return;
+    const armor = armored ? victim.inventory.find((i) => i.kind === 'armor') : undefined;
+    if (armor) {
+      raw *= 1 - TUNING.armor.reduction;
+      victim.inventory = victim.inventory.filter((i) => i !== armor);
+      this.tell(victim, 'Your body armor took some of that, and is spent.');
+    }
     const amount = Math.max(1, Math.round(raw));
     victim.hp -= amount;
     const fromYaw = by
@@ -836,7 +850,7 @@ export class MatchSim {
       if (s.open && this.someoneInDoorway(t.door)) return;
       this.setDoorOpen(t.door, !s.open);
       if (!s.open) return;
-      this.springDoorTraps(t.door);
+      this.springDoorTraps(t.door, p);
       return;
     }
     if (t.kind === 'furniture') {
@@ -1063,12 +1077,13 @@ export class MatchSim {
     }
   }
 
+  /** Rug traps go off when someone steps onto the rug. */
   private checkSnapTraps(): void {
     for (const p of this.players.values()) {
       const now = new Set<number>();
       if (!p.dead) {
         for (const t of this.traps) {
-          if (t.kind !== 'snap' || !t.furniture) continue;
+          if (t.furniture?.kind !== 'rug') continue;
           const r = t.furniture.box;
           const pos = p.state.pos;
           const on =
@@ -1083,153 +1098,131 @@ export class MatchSim {
       for (const id of now) {
         if (p.onTraps.has(id)) continue;
         const t = this.traps.find((x) => x.id === id);
-        if (t) this.springSnap(t, p);
+        if (t) this.spring(t, p);
       }
       p.onTraps = now;
     }
   }
 
-  private springSnap(t: PlacedTrap, victim: SimPlayer): void {
-    this.traps = this.traps.filter((x) => x !== t);
-    const def = TRAPS.snap;
-    victim.snaredUntil = this.tick + def.effect.seconds * TUNING.net.tickHz;
-    this.tell(victim, 'SNAP! A trap under the rug has you by the leg.');
-    const owner = this.players.get(t.owner) ?? null;
-    if (owner && owner !== victim) this.tell(owner, 'Your snap trap caught someone.');
-    this.noise(victim, 'snap', roomAt(victim.state.pos), 0);
-    this.damage(victim, def.damage, owner === victim ? null : owner);
+  /** Traps on this door go off on whoever opened it. */
+  private springDoorTraps(d: DoorInfo, opener: SimPlayer | null): void {
+    for (const t of this.traps.filter((x) => x.door?.id === d.id)) this.spring(t, opener);
   }
 
-  /** A door gun on this door fires from its mount through the doorway. */
-  private springDoorTraps(d: DoorInfo): void {
-    for (const t of this.traps.filter((x) => x.door?.id === d.id)) {
-      this.traps = this.traps.filter((x) => x !== t);
-      if (t.kind !== 'doorGun' || !t.mount) continue;
-      const m = t.mount.box;
-      const floorY = this.building.rooms[t.mount.room]!.bounds.min.y;
-      const y = floorY + TUNING.traps.gunHeight;
-      const start = { x: (m.min.x + m.max.x) / 2, y, z: (m.min.z + m.max.z) / 2 };
-      const target = { x: (d.box.min.x + d.box.max.x) / 2, z: (d.box.min.z + d.box.max.z) / 2 };
-      const len = Math.hypot(target.x - start.x, target.z - start.z) || 1;
-      const dir = { x: (target.x - start.x) / len, z: (target.z - start.z) / len };
-      // Begin just outside the mount so the ray doesn't hit the furniture it sits on.
-      const exit = exitDistance(start, dir, m) + 0.05;
-      const origin = { x: start.x + dir.x * exit, y, z: start.z + dir.z * exit };
-      const w = WEAPONS[TRAPS.doorGun.fires];
-      const wall = this.collision.raycast(origin, { x: dir.x, y: 0, z: dir.z }, w.range);
-      let end = wall ? wall.distance : w.range;
-      let victim: SimPlayer | null = null;
+  /** Where a trap sits. */
+  private trapPos(t: PlacedTrap): Vec3 {
+    if (t.pos) return t.pos;
+    const box = t.furniture?.box ?? t.door!.box;
+    return { ...centreOf(box), y: box.min.y + TUNING.traps.gunHeight };
+  }
+
+  /**
+   * A trap goes off. Whoever set it off takes the trap's full damage (by how
+   * many parts it has) and each part's effect; a blast also hurts anyone else
+   * near, less with distance.
+   */
+  private spring(t: PlacedTrap, victim: SimPlayer | null): void {
+    this.traps = this.traps.filter((x) => x !== t);
+    const parts = t.parts;
+    const levels = TUNING.traps.levelDamage;
+    const dmg = levels[Math.min(parts.length, levels.length) - 1]!;
+    const at = this.trapPos(t);
+    const room = t.door ? (victim ? roomAt(victim.state.pos) : t.door.a) : roomAt(at);
+    const owner = this.players.get(t.owner) ?? null;
+    const by = (q: SimPlayer) => (owner === q ? null : owner);
+    const name = trapName(parts);
+    if (owner && owner !== victim) this.tell(owner, `Your ${name.toLowerCase()} went off.`);
+    if (victim) this.tell(victim, `${trapCry(parts)} A ${name.toLowerCase()}!`);
+    if (parts.includes('revolver')) {
       for (const q of this.players.values()) {
-        if (q.dead) continue;
-        const hit = rayHitsCylinder(origin, dir.x, dir.z, q.state.pos);
-        if (hit !== null && hit < end) {
-          end = hit;
-          victim = q;
+        if (this.roomDistance(room, roomAt(q.state.pos)) <= WEAPONS.revolver.noiseRooms)
+          q.events.push({ t: 'sound', sound: 'gunshot', room });
+        if (victim && this.roomsSeenFrom(roomAt(q.state.pos)).has(room)) {
+          const to = { ...victim.state.pos, y: victim.state.pos.y + TUNING.combat.rayHeight };
+          q.events.push({ t: 'shot', by: t.owner, weapon: 'revolver', from: at, to });
         }
       }
-      const to = { x: origin.x + dir.x * end, y, z: origin.z + dir.z * end };
-      const roomOfMount = t.mount.room;
-      for (const q of this.players.values()) {
-        if (this.roomsSeenFrom(roomAt(q.state.pos)).has(roomOfMount)) {
-          q.events.push({ t: 'shot', by: t.owner, weapon: TRAPS.doorGun.fires, from: origin, to });
-        }
-      }
-      for (const q of this.players.values()) {
-        if (this.roomDistance(roomOfMount, roomAt(q.state.pos)) <= w.noiseRooms) {
-          q.events.push({ t: 'sound', sound: 'gunshot', room: roomOfMount });
-        }
-      }
-      const owner = this.players.get(t.owner) ?? null;
-      if (owner) this.tell(owner, 'Your door gun went off.');
-      if (victim) {
-        this.tell(victim, 'BANG! A gun rigged to the door fired as it opened.');
-        this.damage(victim, w.damage, owner === victim ? null : owner);
-      }
+    }
+    if (parts.includes('springSnap') && victim) this.noise(victim, 'snap', room, 0);
+    const effects = trapEffects(parts);
+    const spread = effects.find((e) => e.kind === 'burning');
+    const radius = trapBlast(parts);
+    if (radius > 0) {
+      this.blast(at, room, {
+        radius,
+        damage: dmg,
+        effect: spread ? { effect: 'burning', seconds: spread.seconds } : null,
+        owner: t.owner,
+        kind: t.kind === 'propane' ? 'propane' : 'mine',
+        skip: victim,
+      });
+    }
+    if (!victim) return;
+    this.damage(victim, dmg, by(victim));
+    if (victim.dead) return;
+    for (const e of effects) {
+      if (e.kind === 'snared') victim.snaredUntil = this.tick + e.seconds * TUNING.net.tickHz;
+      else this.applyEffect(victim.id, e.kind, t.owner, e.seconds);
     }
   }
 
   // ---- Crafting and placing traps ----
 
-  craft(id: string, recipeId: string): void {
+  /** Builds a trap from 2-3 parts in your bag (at least one dangerous). */
+  craft(id: string, partIds: readonly number[]): void {
     const p = this.players.get(id);
-    const r = RECIPES.find((x) => x.id === recipeId);
-    if (!p || p.dead || !r) return;
-    if (missingFor(r, p.inventory).length)
-      return this.tell(p, `Missing parts for the ${r.name.toLowerCase()}.`);
-    for (const n of r.needs) {
-      for (let i = 0; i < n.count; i++) {
-        const idx = p.inventory.findIndex((x) => x.kind === n.kind);
-        const [gone] = p.inventory.splice(idx, 1);
-        if (gone && gone.id === p.equipped) p.equipped = null;
-      }
-    }
-    p.inventory.push(makeItem(this.nextItemId++, r.makes));
-    this.tell(p, `Crafted: ${ITEMS[r.makes].name}.`);
+    if (!p || p.dead) return;
+    const ids = [...new Set(partIds)];
+    const items = ids.map((i) => p.inventory.find((x) => x.id === i));
+    if (items.some((i) => !i)) return;
+    const parts = items.map((i) => i!.kind);
+    if (parts.length < 2 || !validTrap(parts))
+      return this.tell(p, 'Pick two or three trap parts, at least one of them dangerous.');
+    p.inventory = p.inventory.filter((i) => !ids.includes(i.id));
+    if (p.equipped !== null && ids.includes(p.equipped)) p.equipped = null;
+    const trap = { ...makeItem(this.nextItemId++, 'rigTrap'), parts };
+    p.inventory.push(trap);
+    this.tell(p, `Crafted a ${trapName(parts).toLowerCase()}.`);
   }
 
   /**
-   * T with a trap item. Snap trap: aim at a rug. Door gun: first aim at a closed
-   * door, then at furniture in the room to mount the gun. Then hold still to arm.
+   * T with a trap (or a dangerous part on its own), in one step: on the closed
+   * door or container you aim at, under the rug you aim at or stand on, or
+   * else on the floor at your feet (always, when looking down). Then hold
+   * still to arm it.
    */
   placeTrap(id: string, itemId: number): void {
     const p = this.players.get(id);
     if (!p || p.dead || p.busy) return;
     const item = p.inventory.find((i) => i.id === itemId);
-    const kind = item && trapOfItem(item.kind);
-    if (!item || !kind) return;
-    const def = TRAPS[kind];
+    const parts = item && trapParts(item);
+    if (!item || !parts) return;
     const taken = (pred: (t: PlacedTrap) => boolean) => this.traps.some(pred);
-    if (kind === 'snap') {
-      const rug = findFurniture(this.building, p.state, def.anchors);
-      if (!rug) return this.tell(p, 'Aim at a rug to hide the snap trap under it.');
-      if (taken((t) => t.furniture?.id === rug.id))
-        return this.tell(p, 'There is already a trap here.');
-      return this.startArm(p, { itemId, kind, door: null, furniture: rug, mount: null, pos: null });
-    }
-    if (kind === 'propane') {
-      const t = findTarget(this.building, p.state, []);
-      const anchors: readonly string[] = def.anchors;
-      const f = t?.kind === 'furniture' && anchors.includes(t.furniture.kind) ? t.furniture : null;
-      if (!f)
-        return this.tell(p, 'Aim at a closed drawer, TV or wall safe to hide the propane in it.');
-      if (this.opened.has(f.id)) return this.tell(p, 'That is already open. Pick a closed one.');
-      if (taken((x) => x.furniture?.id === f.id))
-        return this.tell(p, 'There is already a trap here.');
-      return this.startArm(p, { itemId, kind, door: null, furniture: f, mount: null, pos: null });
-    }
-    if (kind === 'proxMine') {
-      return this.startArm(p, {
-        itemId,
-        kind,
-        door: null,
-        furniture: null,
-        mount: null,
-        pos: { ...p.state.pos },
-      });
-    }
-    if (!p.placing || p.placing.itemId !== itemId) {
-      const t = findTarget(this.building, p.state, [], { doorsOnly: true });
-      if (t?.kind !== 'door') return this.tell(p, 'Aim at a closed door to rig the gun to it.');
+    const arm = { itemId, parts, door: null, furniture: null, pos: null };
+    // Looking down always means the floor (or the rug) here.
+    const down = p.state.pitch <= -TUNING.player.lookDownPitch;
+    const t = down ? null : findTarget(this.building, p.state, []);
+    if (t?.kind === 'door') {
       const s = this.doors[t.door.id]!;
-      if (s.open || s.broken) return this.tell(p, 'The door must be closed.');
+      if (s.open || s.broken) return this.tell(p, 'Close the door first, then rig it.');
       if (taken((x) => x.door?.id === t.door.id))
         return this.tell(p, 'This door is already rigged.');
-      p.placing = { itemId, door: t.door };
-      return this.tell(
-        p,
-        'String tied to the door. Now aim at furniture in this room to mount the gun, and press T.',
-      );
+      return this.startArm(p, { ...arm, door: t.door });
     }
-    const door = p.placing.door;
-    const room = roomAt(p.state.pos);
-    if (door.a !== room && door.b !== room) {
-      p.placing = null;
-      return this.tell(p, 'You walked away from the door. Start again.');
+    const box =
+      t?.kind === 'furniture' &&
+      FURNITURE[t.furniture.kind].container &&
+      !this.opened.has(t.furniture.id)
+        ? t.furniture
+        : null;
+    const rug = box ? null : findFurniture(this.building, p.state, ['rug']);
+    const f = box ?? rug;
+    if (f) {
+      if (taken((x) => x.furniture?.id === f.id))
+        return this.tell(p, 'There is already a trap here.');
+      return this.startArm(p, { ...arm, furniture: f });
     }
-    const mount = findFurniture(this.building, p.state, 'any');
-    if (!mount || mount.kind === 'rug')
-      return this.tell(p, 'Aim at a piece of furniture to mount the gun on.');
-    this.startArm(p, { itemId, kind, door, furniture: null, mount, pos: null });
+    this.startArm(p, { ...arm, pos: { ...p.state.pos } });
   }
 
   cancelPlacement(id: string): void {
@@ -1249,15 +1242,16 @@ export class MatchSim {
       const s = this.doors[arm.door.id]!;
       if (s.open || s.broken) return this.tell(p, 'The door was opened. The trap was not set.');
     }
-    p.inventory.splice(idx, 1);
+    const [used] = p.inventory.splice(idx, 1);
+    if (used && used.id === p.equipped) p.equipped = null;
     p.placing = null;
     this.traps.push({
       id: this.nextItemId++,
-      kind: arm.kind,
+      kind: trapStyle(arm.parts),
+      parts: arm.parts,
       owner: p.id,
       door: arm.door,
       furniture: arm.furniture,
-      mount: arm.mount,
       pos: arm.pos,
       fuseTick: null,
       // Whoever is standing on a new mine doesn't set it off until they come back.
@@ -1273,7 +1267,12 @@ export class MatchSim {
           q.onTraps.add(last.id);
       }
     }
-    this.tell(p, `${TRAPS[arm.kind].name} armed.`);
+    const where = arm.door
+      ? 'on the door'
+      : arm.furniture
+        ? `in the ${FURNITURE[arm.furniture.kind].name.toLowerCase()}`
+        : 'on the floor';
+    this.tell(p, `${trapName(arm.parts)} armed ${where}.`);
   }
 
   /** G: reveals every trap in your room for a few seconds. */
@@ -1307,7 +1306,7 @@ export class MatchSim {
     if (!p.inventory.some((i) => i.kind === 'snippers'))
       return this.tell(p, 'You have no snippers.');
     const lookingDown = p.state.pitch <= -TUNING.player.lookDownPitch;
-    const rug = findFurniture(this.building, p.state, TRAPS.snap.anchors);
+    const rug = findFurniture(this.building, p.state, ['rug']);
     const level = TUNING.traps.disarmLevel;
     if (lookingDown) {
       if (rug) return this.startPick(p, level, { furniture: rug }, 'disarm');
@@ -1354,14 +1353,16 @@ export class MatchSim {
     }
     if (!success) {
       this.tell(p, 'Wrong wire!');
-      if (b.door) return this.springDoorTraps(b.door);
-      if (trap.kind === 'snap') return this.springSnap(trap, p);
-      return this.explode(trap, trap.pos ?? centreOf(trap.furniture!.box));
+      return this.spring(trap, p);
     }
     this.traps = this.traps.filter((x) => x !== trap);
-    const name = TRAPS[trap.kind].name.toLowerCase();
+    const name = trapName(trap.parts).toLowerCase();
     if (this.bagCount(p) < TUNING.items.bagSize) {
-      p.inventory.push(makeItem(this.nextItemId++, TRAPS[trap.kind].item));
+      const back =
+        trap.parts.length === 1
+          ? makeItem(this.nextItemId++, trap.parts[0]!)
+          : { ...makeItem(this.nextItemId++, 'rigTrap'), parts: [...trap.parts] };
+      p.inventory.push(back);
       this.tell(p, `Disarmed a ${name}. It's yours now.`);
     } else {
       this.tell(p, `Disarmed a ${name}. Your bag is full, so you leave it in pieces.`);
@@ -1378,18 +1379,26 @@ export class MatchSim {
     );
   }
 
-  /** Mines start beeping when someone new comes close, and go off after a short fuse. */
+  /**
+   * Floor traps go off when someone new comes close: at once, or after a short
+   * beeping fuse for ones that blow up (on whoever is nearest then).
+   */
   private checkMines(): void {
     for (const t of [...this.traps]) {
-      if (t.kind !== 'proxMine' || !t.pos) continue;
+      if (!t.pos) continue;
       if (t.fuseTick !== null) {
-        if (this.tick >= t.fuseTick) this.explode(t, t.pos);
+        if (this.tick >= t.fuseTick) this.spring(t, this.nearest(t.pos));
         continue;
       }
-      const now = new Set(this.playersNear(t.pos).map((q) => q.id));
-      const fresh = [...now].some((id) => !t.near.has(id));
+      const near = this.playersNear(t.pos);
+      const now = new Set(near.map((q) => q.id));
+      const fresh = near.find((q) => !t.near.has(q.id));
       t.near = now;
       if (!fresh) continue;
+      if (trapBlast(t.parts) <= 0) {
+        this.spring(t, fresh);
+        continue;
+      }
       t.fuseTick = this.tick + Math.round(TUNING.traps.mineFuseSeconds * TUNING.net.tickHz);
       const room = roomAt(t.pos);
       for (const q of this.players.values()) {
@@ -1399,25 +1408,17 @@ export class MatchSim {
     }
   }
 
-  /** A trap blows up: damage falling off with distance, plus its effect, for everyone in its room in range. */
-  private explode(t: PlacedTrap, at: Vec3): void {
-    this.traps = this.traps.filter((x) => x !== t);
-    const def: TrapDef = TRAPS[t.kind];
-    const blast = def.blast;
-    if (!blast) return;
-    const owner = this.players.get(t.owner) ?? null;
-    if (owner) this.tell(owner, `Your ${def.name.toLowerCase()} went off.`);
-    const effect = def.effect;
-    this.blast(at, t.furniture ? t.furniture.room : roomAt(at), {
-      radius: blast.radius,
-      damage: def.damage,
-      effect:
-        effect && effect.kind !== 'snared'
-          ? { effect: effect.kind, seconds: effect.seconds }
-          : null,
-      owner: t.owner,
-      kind: t.kind === 'propane' ? 'propane' : 'mine',
-    });
+  private nearest(at: Vec3): SimPlayer | null {
+    let best: SimPlayer | null = null;
+    let bestD = Infinity;
+    for (const q of this.playersNear(at)) {
+      const d = Math.hypot(q.state.pos.x - at.x, q.state.pos.z - at.z);
+      if (d < bestD) {
+        best = q;
+        bestD = d;
+      }
+    }
+    return best;
   }
 
   /** Area damage falling off from the centre to a third at the edge, for everyone in the room in range. */
@@ -1430,6 +1431,8 @@ export class MatchSim {
       effect: { effect: EffectKind; seconds: number } | null;
       owner: string;
       kind: ExplosionKind;
+      /** Already hurt directly (whoever set the trap off). */
+      skip?: SimPlayer | null;
     },
   ): void {
     const owner = this.players.get(o.owner) ?? null;
@@ -1440,7 +1443,7 @@ export class MatchSim {
         q.events.push({ t: 'sound', sound: 'explosion', room });
     }
     for (const q of this.players.values()) {
-      if (q.dead || roomAt(q.state.pos) !== room) continue;
+      if (q.dead || q === o.skip || roomAt(q.state.pos) !== room) continue;
       const mid = { ...q.state.pos, y: q.state.pos.y + TUNING.player.height / 2 };
       const d = Math.hypot(mid.x - at.x, Math.max(0, Math.abs(mid.y - at.y) - 0.9), mid.z - at.z);
       if (d > o.radius) continue;
@@ -1452,7 +1455,7 @@ export class MatchSim {
   private trapRooms(t: PlacedTrap): number[] {
     if (t.pos) return [roomAt(t.pos)];
     if (t.door) return [t.door.a, t.door.b];
-    return t.furniture ? [t.furniture.room] : t.mount ? [t.mount.room] : [];
+    return t.furniture ? [t.furniture.room] : [];
   }
 
   private finishKick(p: SimPlayer, d: DoorInfo): void {
@@ -1466,7 +1469,7 @@ export class MatchSim {
       this.syncDoor(d);
       this.tell(p, 'The door bursts open!');
       this.broadcastSound('doorBreak', room, p);
-      this.springDoorTraps(d);
+      this.springDoorTraps(d, p);
     } else {
       this.tell(p, 'The door holds. Kick again.');
       this.broadcastSound('kick', room, p);
@@ -1476,11 +1479,8 @@ export class MatchSim {
   /** Opens a container for good; what is inside is on show to anyone in view. */
   private openContainer(p: SimPlayer, f: FurnitureInfo): void {
     this.opened.add(f.id);
-    const rigged = this.traps.find((x) => x.kind === 'propane' && x.furniture?.id === f.id);
-    if (rigged) {
-      this.tell(p, 'A hiss of gas, then a fireball!');
-      this.explode(rigged, centreOf(f.box));
-    }
+    const rigged = this.traps.find((x) => x.furniture?.id === f.id);
+    if (rigged) this.spring(rigged, p);
     const items = this.containers.get(f.id) ?? [];
     const name = FURNITURE[f.kind].name.toLowerCase();
     this.tell(
@@ -1649,9 +1649,10 @@ export class MatchSim {
         .map((t): TrapState => ({
           id: t.id,
           kind: t.kind,
+          parts: t.parts,
           door: t.door?.id ?? null,
           furniture: t.furniture?.id ?? null,
-          mount: t.mount?.id ?? null,
+          mount: null,
           pos: t.pos,
           mine: t.owner === p.id,
         })),
@@ -1715,16 +1716,11 @@ export class MatchSim {
   }
 }
 
-/** Distance along a horizontal ray from a point inside a box to where it leaves the box. */
-function exitDistance(
-  p: Vec3,
-  dir: { x: number; z: number },
-  box: { min: Vec3; max: Vec3 },
-): number {
-  let t = Infinity;
-  if (dir.x > 1e-9) t = Math.min(t, (box.max.x - p.x) / dir.x);
-  if (dir.x < -1e-9) t = Math.min(t, (box.min.x - p.x) / dir.x);
-  if (dir.z > 1e-9) t = Math.min(t, (box.max.z - p.z) / dir.z);
-  if (dir.z < -1e-9) t = Math.min(t, (box.min.z - p.z) / dir.z);
-  return Number.isFinite(t) ? Math.max(0, t) : 0;
+/** What the victim hears first. */
+function trapCry(parts: readonly ItemKind[]): string {
+  if (parts.includes('explosive')) return 'BOOM!';
+  if (parts.includes('propaneTank')) return 'A hiss of gas, then a fireball!';
+  if (parts.includes('revolver')) return 'BANG!';
+  if (parts.includes('springSnap')) return 'SNAP!';
+  return 'ZAP!';
 }
