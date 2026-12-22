@@ -117,7 +117,7 @@ export class Match {
       case 'equip':
         return sim.equip(id, msg.itemId ?? null);
       case 'craft':
-        return sim.craft(id, msg.recipe ?? '');
+        return sim.craft(id, msg.parts ?? []);
       case 'placeTrap':
         return msg.itemId == null ? undefined : sim.placeTrap(id, msg.itemId);
       case 'cancelPlacement':

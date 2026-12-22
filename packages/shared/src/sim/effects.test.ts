@@ -165,9 +165,9 @@ function closedContainer(s: MatchSim): FurnitureInfo {
 describe('propane trap', () => {
   it('crafts, hides in a closed drawer, and blows up on whoever opens it', () => {
     const s = setup();
-    give(s, 'a', 'propaneTank', 'string');
-    s.craft('a', 'propane');
-    const trap = s.players.get('a')!.inventory.find((i) => i.kind === 'propaneTrap')!;
+    s.craft('a', give(s, 'a', 'propaneTank', 'string'));
+    const trap = s.players.get('a')!.inventory.find((i) => i.kind === 'rigTrap')!;
+    expect(trap.parts).toEqual(['propaneTank', 'string']);
     const f = closedContainer(s);
     inFront(s, 'a', f);
     s.placeTrap('a', trap.id);
@@ -181,25 +181,26 @@ describe('propane trap', () => {
     s.use('b');
     const snap = s.snapshotFor('b')!;
     expect(snap.events.some((e) => e.t === 'explosion' && e.kind === 'propane')).toBe(true);
-    expect(snap.me.hp).toBeLessThan(TUNING.combat.maxHp);
+    expect(snap.me.hp).toBe(TUNING.combat.maxHp - TUNING.traps.levelDamage[1]!);
     expect(snap.me.effects.burning).toBeGreaterThan(0);
     expect(s.traps).toEqual([]);
-    expect(messages(s, 'a')).toContain('Your propane trap went off.');
+    expect(messages(s, 'a')).toContain('Your nasty trap went off.');
   });
 
-  it('cannot go in an open container', () => {
+  it('aimed at an open container, goes on the floor instead', () => {
     const s = setup();
-    const [id] = give(s, 'a', 'propaneTrap');
+    const [id] = give(s, 'a', 'propaneTank');
     const f = closedContainer(s);
     inFront(s, 'a', f);
     s.use('a');
     s.placeTrap('a', id!);
-    expect(s.players.get('a')!.busy).toBeNull();
+    expect(s.players.get('a')!.busy?.arm?.furniture).toBeNull();
+    expect(s.players.get('a')!.busy?.arm?.pos).not.toBeNull();
   });
 
   it('snippers aimed at the container disarm it', () => {
     const s = setup();
-    const [id] = give(s, 'a', 'propaneTrap');
+    const [id] = give(s, 'a', 'propaneTank');
     const f = closedContainer(s);
     inFront(s, 'a', f);
     s.placeTrap('a', id!);
@@ -210,19 +211,17 @@ describe('propane trap', () => {
     expect(s.players.get('b')!.busy?.furniture?.id).toBe(f.id);
     solve(s, 'b');
     expect(s.traps).toEqual([]);
-    expect(s.players.get('b')!.inventory.some((i) => i.kind === 'propaneTrap')).toBe(true);
+    expect(s.players.get('b')!.inventory.some((i) => i.kind === 'propaneTank')).toBe(true);
   });
 });
 
 describe('proximity mine', () => {
   function armedMine() {
     const s = setup();
-    const [id] = give(s, 'a', 'explosive', 'battery');
-    void id;
-    s.craft('a', 'proxMine');
-    const mine = s.players.get('a')!.inventory.find((i) => i.kind === 'proxMineTrap')!;
+    s.craft('a', give(s, 'a', 'explosive', 'battery'));
+    const mine = s.players.get('a')!.inventory.find((i) => i.kind === 'rigTrap')!;
     const at = roomCentre(s, 4);
-    put(s, 'a', at);
+    put(s, 'a', at, undefined, -1);
     put(s, 'b', roomCentre(s, 0));
     s.placeTrap('a', mine.id);
     steps(s, TUNING.traps.armTime + 0.1);
@@ -265,6 +264,7 @@ describe('proximity mine', () => {
     expect(s.players.get('b')!.busy?.kind).toBe('disarm');
     solve(s, 'b');
     expect(s.traps).toEqual([]);
-    expect(s.players.get('b')!.inventory.some((i) => i.kind === 'proxMineTrap')).toBe(true);
+    const back = s.players.get('b')!.inventory.find((i) => i.kind === 'rigTrap');
+    expect(back?.parts).toEqual(['explosive', 'battery']);
   });
 });

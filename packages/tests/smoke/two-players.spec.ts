@@ -155,11 +155,11 @@ test('two players join, move, open a door, and use the map', async ({ browser })
   await a.screenshot({ path: `${SHOTS}/6-map.png` });
   await a.keyboard.press('KeyM');
 
-  // The bag lists the recipes and what is missing.
+  // The bag explains how traps are made.
   await a.keyboard.press('Tab');
   await expect(a.locator('#bag')).toBeVisible();
-  await expect(a.locator('#bag')).toContainText('Door gun');
-  await expect(a.locator('#bag')).toContainText('Missing: String, Revolver');
+  await expect(a.locator('#bag')).toContainText('Make a trap');
+  await expect(a.locator('#bag')).toContainText('2 parts 85');
   await a.screenshot({ path: `${SHOTS}/7-crafting.png` });
   await a.keyboard.press('Tab');
   await expect(a.locator('#bag')).toBeHidden();

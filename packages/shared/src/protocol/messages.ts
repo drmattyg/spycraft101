@@ -6,7 +6,7 @@ import type { TrapKind } from '../content/traps.ts';
 import type { InputCommand, MoverState } from '../sim/movement.ts';
 import type { Vec3 } from '../util/math.ts';
 
-export const PROTOCOL_VERSION = 13;
+export const PROTOCOL_VERSION = 14;
 
 // ---- Client to server ----
 
@@ -56,8 +56,8 @@ export interface ActionMsg {
   kind: ActionKind;
   /** For equip: the weapon item to hold, or null for fists. For placeTrap: the trap item. */
   itemId?: number | null;
-  /** For craft: the recipe id. */
-  recipe?: string;
+  /** For craft: the ids of the 2-3 parts to build a trap from. */
+  parts?: number[];
   /** For pickPress: seconds since picking started, by your clock. */
   time?: number;
 }
@@ -194,10 +194,12 @@ export type BusyKind = 'kick' | 'arm' | 'pick' | 'disarm';
 /** A trap you know about: your own, or one your scanner revealed. */
 export interface TrapState {
   id: number;
+  /** Its look, from its strongest part. */
   kind: TrapKind;
+  parts: ItemKind[];
   door: number | null;
   furniture: number | null;
-  /** Furniture the door gun is mounted on. */
+  /** No longer used (door traps need no mount); always null. */
   mount: number | null;
   /** Where a floor trap (proximity mine) lies. */
   pos: Vec3 | null;

@@ -131,6 +131,11 @@ export class Bot {
     await this.move(4, { yaw: Math.atan2(-(x - s.pos.x), -(z - s.pos.z)) });
   }
 
+  /** Looks down at the floor in front, without moving. */
+  async lookDown(): Promise<void> {
+    await this.move(4, { yaw: this.state!.yaw, pitch: -1.2 });
+  }
+
   /** Latest snapshot, if any. */
   get snapshot(): Extract<ServerMessage, { t: 'snapshot' }> | null {
     for (let i = this.messages.length - 1; i >= 0; i--) {

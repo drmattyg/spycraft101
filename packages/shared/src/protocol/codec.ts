@@ -91,8 +91,9 @@ export function decodeClientMessage(data: string): ClientMessage | null {
           : null;
       }
       if (raw.kind === 'craft') {
-        return typeof raw.recipe === 'string'
-          ? { t: 'action', kind: 'craft', recipe: raw.recipe.slice(0, 32) }
+        const parts = raw.parts;
+        return Array.isArray(parts) && parts.length <= 3 && parts.every(Number.isInteger)
+          ? { t: 'action', kind: 'craft', parts: parts as number[] }
           : null;
       }
       if (raw.kind === 'placeTrap') {
