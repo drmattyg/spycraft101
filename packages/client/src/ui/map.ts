@@ -138,6 +138,7 @@ export class MapView {
       c.fillText(text, PAD + 20, ly);
       ly += LEGEND_LINE;
     }
+    // Carried mcguffins have no star: say who has them.
     const mine = this.mcguffins.filter((m) => m.holder === 'you').length;
     const theirs = this.mcguffins.filter((m) => m.holder === 'opponent').length;
     c.fillStyle = '#ffd700';

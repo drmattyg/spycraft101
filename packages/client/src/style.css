@@ -471,7 +471,7 @@ body.touch #feed {
 }
 .hint {
   bottom: auto;
-  top: 58%;
+  top: 24%;
   left: 50%;
   width: auto;
   max-width: 80vw;
@@ -737,4 +737,47 @@ button.tile:hover:not(:disabled) {
   50% {
     opacity: 1;
   }
+}
+
+/* ---- Desktop: key card and the mouse-look hint ---- */
+#keys {
+  position: fixed;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  padding: 6px 10px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #111;
+  background: rgba(244, 238, 222, 0.8);
+  border: 2px solid #c9a227;
+  border-radius: 6px;
+  pointer-events: none;
+}
+#keys b {
+  display: inline-block;
+  min-width: 4.2em;
+}
+#keys[hidden],
+#lookhint[hidden] {
+  display: none;
+}
+#lookhint {
+  position: fixed;
+  left: 50%;
+  top: calc(50% + 28px);
+  transform: translateX(-50%);
+  padding: 8px 14px;
+  font-size: 20px;
+  font-weight: bold;
+  color: #111;
+  background: rgba(244, 238, 222, 0.92);
+  border: 2px solid #c9a227;
+  border-radius: 6px;
+  pointer-events: none;
+}
+
+.tile.missing {
+  opacity: 0.35;
+  filter: grayscale(1);
 }

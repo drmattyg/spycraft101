@@ -3,12 +3,12 @@ import type { EffectKind, EffectTimes } from '@spycraft/shared';
 /**
  * What your own status effects look like on screen: flickering orange edges
  * when on fire, green edges when poisoned, white crackle when stunned, cobwebs
- * across the corners when webbed, and a blurry, colour-shifted view when woozy.
+ * across the corners when webbed, and a blurry, colour-shifted, dark view when woozy.
  * The view sway and shake are in the scene.
  */
 
-/** CSS filter on the game view while woozy. */
-const WOOZY_FILTER = 'blur(1.6px) saturate(1.6) hue-rotate(35deg)';
+/** CSS filter on the game view while woozy (fart gas): blurry, sickly and dark. */
+const WOOZY_FILTER = 'blur(1.6px) saturate(1.6) hue-rotate(35deg) brightness(0.3)';
 
 function cobwebs(): string {
   const c = document.createElement('canvas');

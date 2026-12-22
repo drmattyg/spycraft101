@@ -73,7 +73,7 @@ export const TUNING = {
   },
   items: {
     /** Bag slots. */
-    bagSize: 12,
+    bagSize: 20,
     /** Chance a spawned item goes in a container rather than on the floor. */
     containerChance: 0.25,
     /** Seconds per kick at a locked door. */
