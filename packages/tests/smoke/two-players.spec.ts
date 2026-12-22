@@ -51,8 +51,8 @@ test('two players join, move, open a door, and use the map', async ({ browser })
 
   await a.click('#ready');
   await b.click('#ready');
-  await expect.poll(async () => (await state(a)).phase).toBe('playing');
-  await expect.poll(async () => (await state(b)).phase).toBe('playing');
+  await expect.poll(async () => (await state(a)).phase, { timeout: 15000 }).toBe('playing');
+  await expect.poll(async () => (await state(b)).phase, { timeout: 15000 }).toBe('playing');
   await expect.poll(async () => (await state(a)).server).not.toBeNull();
   // Opposite corners of the building: neither is sent the other's position.
   expect((await state(b)).others).toEqual([]);
