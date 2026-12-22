@@ -8,6 +8,9 @@ services:
     buildCommand: npm ci && npm run build
     startCommand: npm start
     healthCheckPath: /healthz
+    # On a deploy the old server gets SIGTERM and finishes running matches
+    # (up to this long) before it stops. The server drains for 280 s.
+    maxShutdownDelaySeconds: 300
     # Deploy each new commit on main only after its GitHub checks pass.
     autoDeployTrigger: checksPass
     envVars:

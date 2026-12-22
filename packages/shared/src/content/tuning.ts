@@ -13,6 +13,10 @@ export const TUNING = {
     maxQueuedInputs: 30,
     /** How long a dropped player's spy waits for them to rejoin. */
     reconnectGraceMs: 60_000,
+    /** A lobby nobody starts closes after this long. */
+    lobbyIdleMs: 30 * 60_000,
+    /** A results screen nobody rematches from closes after this long. */
+    endedIdleMs: 15 * 60_000,
     /** Remote players are drawn this far in the past, so there are snapshots either side. */
     interpolationDelayMs: 100,
   },

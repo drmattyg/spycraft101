@@ -27,6 +27,10 @@ export class Lobby {
     return this.matches.get(code);
   }
 
+  all(): Match[] {
+    return [...this.matches.values()];
+  }
+
   get size(): number {
     return this.matches.size;
   }

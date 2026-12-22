@@ -11,6 +11,7 @@ import {
   type ServerMessage,
   type Vec3,
 } from '@spycraft/shared';
+import { log, logError } from './log.ts';
 
 /** What a match needs from a connection. Keeps the sim free of socket details. */
 export interface PlayerLink {
@@ -39,6 +40,13 @@ export class Match {
   private timer: ReturnType<typeof setInterval> | null = null;
   private ending: MatchEndMsg | null = null;
   private rematchVotes = new Set<string>();
+  /** Closes a lobby or results screen nobody has moved on from. */
+  private idleTimer: ReturnType<typeof setTimeout> | null = null;
+  private startedAt = 0;
+  /** Set while the server shuts down for a new version: no rematch here, and say why. */
+  draining = false;
+  /** Called after a match ends, so a draining server can tell when it is free to exit. */
+  onEnd: () => void = () => {};
 
   constructor(
     readonly code: string,
@@ -50,7 +58,25 @@ export class Match {
     /** Fresh seeds for a rematch. */
     private readonly newSeeds: () => { seed: number; itemSeed: number },
     private readonly onClose: () => void,
-  ) {}
+  ) {
+    log('match.create', { code, solo, timerMinutes });
+    this.armIdle(TUNING.net.lobbyIdleMs, 'lobby idle');
+  }
+
+  /** (Re)starts the timer that closes this match if it sits in the lobby or on the results screen. */
+  private armIdle(ms: number, reason: string): void {
+    if (this.idleTimer) clearTimeout(this.idleTimer);
+    this.idleTimer = setTimeout(() => {
+      log('match.idle', { code: this.code, phase: this.phase, reason });
+      for (const p of this.players.values())
+        p.link?.send({
+          t: 'error',
+          message: 'This match closed after sitting idle. Reload to play again.',
+        });
+      this.close(reason);
+    }, ms);
+    this.idleTimer.unref?.();
+  }
 
   get isFull(): boolean {
     return this.players.size >= (this.solo ? 1 : TUNING.lobby.maxPlayers);
@@ -75,6 +101,12 @@ export class Match {
       inputs: [],
     };
     this.players.set(link.id, p);
+    log('match.join', {
+      code: this.code,
+      player: p.id,
+      phase: this.phase,
+      players: this.players.size,
+    });
     if (this.phase === 'lobby') this.broadcastLobby();
     else if (this.phase === 'playing') this.dropIn(p);
     else this.broadcastEnd();
@@ -104,10 +136,16 @@ export class Match {
     if (p.dropTimer) clearTimeout(p.dropTimer);
     this.players.delete(id);
     this.rematchVotes.delete(id);
+    log('match.leave', {
+      code: this.code,
+      player: id,
+      phase: this.phase,
+      players: this.players.size,
+    });
     // Their spy leaves too; what they carried stays behind in a bag.
     if (this.phase === 'playing' || this.phase === 'ended') this.sim?.removePlayer(id);
     if (this.players.size === 0) {
-      this.close();
+      this.close('empty');
       return;
     }
     if (this.phase === 'lobby') this.broadcastLobby();
@@ -191,6 +229,7 @@ export class Match {
     }
     p.link = null;
     p.inputs = [];
+    log('match.drop', { code: this.code, player: id, phase: this.phase });
     p.dropTimer = setTimeout(() => this.remove(id), TUNING.net.reconnectGraceMs);
   }
 
@@ -202,6 +241,7 @@ export class Match {
     if (p.dropTimer) clearTimeout(p.dropTimer);
     p.dropTimer = null;
     p.link = link;
+    log('match.rejoin', { code: this.code, player: id, phase: this.phase });
     link.send({
       t: 'matchStart',
       seed: this.seed,
@@ -221,6 +261,7 @@ export class Match {
 
   /** Once everyone still here has asked, start again on a new building. */
   private maybeRematch(): void {
+    if (this.draining) return this.broadcastEnd();
     const n = this.players.size;
     if (n >= this.minPlayers && [...this.players.keys()].every((id) => this.rematchVotes.has(id))) {
       ({ seed: this.seed, itemSeed: this.itemSeed } = this.newSeeds());
@@ -235,9 +276,12 @@ export class Match {
     return !!p && p.link === null;
   }
 
-  close(): void {
+  close(reason = 'shutdown'): void {
     if (this.phase === 'closed') return;
+    log('match.close', { code: this.code, reason, players: this.players.size });
     this.phase = 'closed';
+    if (this.idleTimer) clearTimeout(this.idleTimer);
+    this.idleTimer = null;
     for (const p of this.players.values()) if (p.dropTimer) clearTimeout(p.dropTimer);
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
@@ -246,6 +290,10 @@ export class Match {
 
   private start(): void {
     this.phase = 'playing';
+    if (this.idleTimer) clearTimeout(this.idleTimer);
+    this.idleTimer = null;
+    this.startedAt = Date.now();
+    log('match.start', { code: this.code, players: this.players.size, solo: this.solo });
     this.ending = null;
     this.rematchVotes.clear();
     const timerSeconds = this.timerMinutes * 60;
@@ -264,8 +312,26 @@ export class Match {
     this.timer = setInterval(() => this.step(), 1000 / TUNING.net.tickHz);
   }
 
-  /** One server tick. Public so tests can drive it without timers. */
+  /**
+   * One server tick. Public so tests can drive it without timers. A bug in
+   * the rules stops this match only: it is logged, the players are told, and
+   * the server keeps running every other match.
+   */
   step(): void {
+    try {
+      this.tick();
+    } catch (err) {
+      logError('match.crash', err, { code: this.code, tick: this.sim?.tick ?? 0 });
+      for (const p of this.players.values())
+        p.link?.send({
+          t: 'error',
+          message: 'The match hit a bug and had to stop. Sorry! Reload to play again.',
+        });
+      this.close('crash');
+    }
+  }
+
+  private tick(): void {
     const sim = this.sim;
     if (this.phase !== 'playing' || !sim) return;
     for (const p of this.players.values()) {
@@ -288,6 +354,14 @@ export class Match {
   private end(): void {
     const sim = this.sim!;
     this.phase = 'ended';
+    log('match.end', {
+      code: this.code,
+      reason: sim.result?.reason,
+      winner: sim.result?.winner ?? null,
+      players: this.players.size,
+      seconds: Math.round((Date.now() - this.startedAt) / 1000),
+    });
+    this.armIdle(TUNING.net.endedIdleMs, 'results idle');
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     // A last snapshot so everyone sees the final moment and any pending messages.
@@ -296,6 +370,7 @@ export class Match {
       if (snap && p.link) p.link.send(snap);
     }
     this.broadcastEnd();
+    this.onEnd();
   }
 
   private broadcastEnd(): void {
