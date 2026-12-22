@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { LitMeshBuilder } from './lit-mesh.ts';
-import { AvatarRig } from './avatars.ts';
+import { AvatarRig, GAME_ART_STYLE } from './avatars.ts';
+import { InkPass } from './ink.ts';
 import { buildFurniture, FURNITURE_ANIM, fillTray, type FurnitureView } from './furniture.ts';
 import { itemModel } from './models.ts';
 import { buildRoomShells, flatLight, MeshSet, roomLight, texturedMaterial } from './rooms.ts';
@@ -148,6 +149,8 @@ export class GameScene {
   private building: Building | null = null;
   private mats = new Map<number, THREE.Material>();
   private fog = new THREE.Fog(COLORS.dark, 8, 26);
+  /** Comic ink lines over the world, when the comic art style is on. */
+  private ink: InkPass | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
     this.movers = new Movers(this.effects);
@@ -157,6 +160,7 @@ export class GameScene {
       powerPreference: 'high-performance',
     });
     this.renderer.setPixelRatio(1);
+    if (GAME_ART_STYLE === 'comic') this.ink = new InkPass(this.renderer);
     this.setupScene();
     this.resize();
     window.addEventListener('resize', () => this.resize());
@@ -352,7 +356,7 @@ export class GameScene {
       }
       if (t.pos) {
         // A proximity mine on the floor, with a coloured ring saying whose it is.
-        const mine = propModel('proxMineTrap');
+        const mine = propModel('proxMine');
         mine.scale.setScalar(MINE_SCALE);
         mine.position.set(t.pos.x, t.pos.y, t.pos.z);
         g.add(mine);
@@ -433,6 +437,7 @@ export class GameScene {
     const h = window.innerHeight;
     const lines = Math.min(INTERNAL_LINES, h);
     this.renderer.setSize(Math.round((lines * w) / h), lines, false);
+    this.ink?.setSize(Math.round((lines * w) / h), lines);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
     this.viewCamera.aspect = w / h;
@@ -806,6 +811,10 @@ export class GameScene {
     );
     this.viewModel.visible = !this.selfIsDead;
     this.effects.update(now, this.camera);
+    if (this.ink) {
+      this.ink.render(this.renderer, this.scene, this.camera, [this.viewScene, this.viewCamera]);
+      return;
+    }
     this.renderer.clear();
     this.renderer.render(this.scene, this.camera);
     // Held weapon on top, so it never clips into walls.

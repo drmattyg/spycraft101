@@ -36,7 +36,8 @@ const materials = new Map<string, THREE.Material>();
 export function texturedMaterial(name: TextureName): THREE.Material {
   let m = materials.get(name);
   if (!m) {
-    m = bakedMaterial(texture(name));
+    // Room light pools stay smooth: snapped to bands they look like stains.
+    m = bakedMaterial(texture(name), 0xffffff, false);
     materials.set(name, m);
   }
   return m;

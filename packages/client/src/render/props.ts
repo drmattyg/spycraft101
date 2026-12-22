@@ -1,11 +1,12 @@
 import * as THREE from 'three';
 import { at, blob, limb, roundedBox, shaded } from './shapes.ts';
 import type { Skin } from './models.ts';
+import { customTexture } from './textures.ts';
 
 /**
- * Rounded models for gadgets and trap parts: propane tank, proximity mine,
- * plastic explosive, battery, lockpick, snippers, the wall fire extinguisher
- * and rockets in flight. Item models lie on the floor centred on the origin.
+ * Rounded models for items, gadgets and trap parts, the wall fire extinguisher and rockets in
+ * flight. Item models lie on the floor centred on the origin, a bit bigger than life so you can
+ * tell what they are from across a room. Labels (TOP SECRET, CHILI) are painted on.
  */
 
 const C = {
@@ -34,6 +35,46 @@ function can(skin: Skin, r0: number, r1: number, h: number, sides = 12): THREE.M
 
 type Build = (g: THREE.Group) => void;
 
+/** A painted label: background colour, big text, optional small line under it. */
+function label(text: string, bg: string, fg: string, sub = ''): THREE.Texture {
+  return customTexture(`label:${text}:${bg}:${sub}`, 128, 64, (g) => {
+    const c = g.ctx;
+    c.fillStyle = bg;
+    c.fillRect(0, 0, 128, 64);
+    c.strokeStyle = fg;
+    c.lineWidth = 3;
+    c.strokeRect(4, 4, 120, 56);
+    c.fillStyle = fg;
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+    c.font = `900 ${Math.min(30, 220 / text.length)}px Impact, 'Arial Black', sans-serif`;
+    c.fillText(text, 64, sub ? 26 : 33);
+    if (sub) {
+      c.font = "bold 12px 'Arial Black', sans-serif";
+      c.fillText(sub, 64, 48);
+    }
+  });
+}
+
+/** A box whose top face shows `top` (a label texture). */
+function labelled(skin: Skin, top: THREE.Texture, w: number, h: number, d: number, r: number) {
+  return shaded(roundedBox(w, h, d, Math.min(r, w / 2, h / 2, d / 2) * 0.99, 1), [
+    skin,
+    skin,
+    top,
+    skin,
+    skin,
+    skin,
+  ]);
+}
+
+/** A ring lying flat (key fobs, tape spools, wire coils). */
+function ring(skin: Skin, r: number, tube: number, sides = 16): THREE.Mesh {
+  const g = new THREE.TorusGeometry(r, tube, 6, sides);
+  g.rotateX(Math.PI / 2);
+  return shaded(g, skin);
+}
+
 const PROPS: Record<string, Build> = {
   propaneTank: (g) => {
     // A camping cylinder lying on its side: blue body, domed ends, brass valve.
@@ -45,7 +86,144 @@ const PROPS: Record<string, Build> = {
     g.add(at(shaded(limb(0.012, 0.012, 0.04, 8), C.brass), 0.2, 0.06, 0, 0, 0, Math.PI / 2));
     g.add(at(box(C.white, 0.08, 0.002, 0.05, 0.001), 0, 0.12, 0));
   },
-  proxMineTrap: (g) => {
+  key: (g) => {
+    // A big brass key on a ring with a red tag.
+    g.add(at(ring(C.brass, 0.035, 0.009), -0.07, 0.01, 0));
+    g.add(at(box(C.brass, 0.12, 0.014, 0.018, 0.006), 0.02, 0.01, 0));
+    for (const [x, d] of [
+      [0.05, 0.03],
+      [0.07, 0.02],
+      [0.075, 0.035],
+    ] as const)
+      g.add(at(box(C.brass, 0.012, 0.012, d, 0.004), x, 0.01, d / 2));
+    g.add(at(box(C.red, 0.05, 0.006, 0.03, 0.006), -0.12, 0.004, 0.02, 0, 0.4, 0));
+  },
+  pipe: (g) => {
+    // A lead pipe with threaded collars at both ends.
+    g.add(at(shaded(limb(0.022, 0.022, 0.38, 10), 0x8a8f96), -0.19, 0.022, 0, 0, 0, Math.PI / 2));
+    for (const x of [-0.19, 0.17])
+      g.add(at(shaded(limb(0.03, 0.03, 0.04, 10), 0x6a6f76), x, 0.03, 0, 0, 0, Math.PI / 2));
+  },
+  ammo: (g) => {
+    // Olive ammo can with a handle and a yellow stencil, bullets peeking out.
+    g.add(
+      at(labelled(C.olive, label('AMMO', '#4a5a2a', '#f0d040'), 0.18, 0.1, 0.1, 0.01), 0, 0.05, 0),
+    );
+    g.add(at(box(C.dark, 0.08, 0.012, 0.016, 0.005), 0, 0.106, 0));
+    for (let i = 0; i < 3; i++)
+      g.add(
+        at(
+          shaded(limb(0.008, 0.008, 0.04, 6), C.brass),
+          0.1,
+          0.03 + i * 0.022,
+          0.02,
+          0,
+          0,
+          Math.PI / 2,
+        ),
+      );
+  },
+  string: (g) => {
+    // A ball of twine with a loose end.
+    g.add(at(shaded(blob(0.05, 0.045, 0.05, 10, 7), 0xe8e4d8), 0, 0.045, 0));
+    for (const r of [0, 0.8, 1.6])
+      g.add(at(ring(0xc8b890, 0.05, 0.004), 0, 0.045, 0, r, r * 0.7, 0));
+    g.add(at(box(0xe8e4d8, 0.12, 0.004, 0.004, 0.002), 0.1, 0.004, 0.02, 0, 0.3, 0));
+  },
+  springSnap: (g) => {
+    // A rat trap: wooden base, steel bar, a coiled spring.
+    g.add(at(box(0x9a6a3a, 0.2, 0.02, 0.1, 0.006), 0, 0.01, 0));
+    g.add(at(box(C.steel, 0.12, 0.008, 0.08, 0.003), 0.02, 0.026, 0));
+    g.add(at(ring(C.steel, 0.018, 0.005, 10), -0.05, 0.03, 0, 0, 0, Math.PI / 2));
+    g.add(at(box(C.yellow, 0.03, 0.012, 0.03, 0.004), 0.06, 0.028, 0));
+  },
+  scanner: (g) => {
+    // Handheld scanner: teal body, green radar screen, antenna with a red tip.
+    g.add(at(labelled(0x30a0c0, radarFace(), 0.1, 0.04, 0.17, 0.012), 0, 0.02, 0));
+    g.add(at(shaded(limb(0.004, 0.004, 0.08, 6), C.dark), 0.03, 0.04, 0.08, Math.PI / 2.5, 0, 0));
+    g.add(at(shaded(blob(0.009, 0.009, 0.009, 6, 4), C.red), 0.03, 0.06, 0.12));
+  },
+  armor: (g) => {
+    // A flak vest lying flat: two chest plates, shoulder straps, a POLICE-style patch.
+    const vest = 0x3a4550;
+    g.add(
+      at(labelled(vest, label('ARMOR', '#2a333c', '#e8e8e8'), 0.3, 0.05, 0.34, 0.03), 0, 0.025, 0),
+    );
+    for (const x of [-0.09, 0.09]) g.add(at(box(0x2a333c, 0.06, 0.03, 0.12, 0.01), x, 0.03, -0.2));
+    for (const z of [-0.13, 0.14]) g.add(at(box(C.black, 0.32, 0.012, 0.03, 0.005), 0, 0.054, z));
+    g.add(at(shaded(blob(0.06, 0.02, 0.04, 8, 4), 0x2a333c), 0, 0.02, -0.17));
+  },
+  rigTrap: (g) => {
+    // A jury-rigged bundle: box, wires, a blinking red light.
+    g.add(at(box(0x6a4a2a, 0.16, 0.08, 0.12, 0.01), 0, 0.04, 0));
+    g.add(at(box(C.putty, 0.08, 0.04, 0.06, 0.01), 0.02, 0.1, 0));
+    g.add(at(shaded(blob(0.015, 0.015, 0.015, 6, 4), C.red), -0.05, 0.095, 0.03));
+    for (const [c, z] of [
+      [C.red, -0.03],
+      [0x2060e0, 0],
+      [C.yellow, 0.03],
+    ] as const)
+      g.add(at(ring(c, 0.04, 0.003, 10), 0.05, 0.08, z, Math.PI / 2, 0, 0));
+  },
+  mcguffinDetector: (g) => {
+    // A brass pocket compass with a big red needle and a little dish antenna.
+    g.add(at(can(C.brass, 0.06, 0.065, 0.025, 16), 0, 0, 0));
+    g.add(at(shaded(limb(0.052, 0.052, 0.002, 16), C.white), 0, 0.027, 0));
+    g.add(at(box(C.red, 0.08, 0.004, 0.014, 0.002), 0.01, 0.03, 0, 0, 0.5, 0));
+    g.add(at(shaded(blob(0.008, 0.006, 0.008, 6, 4), C.dark), 0, 0.032, 0));
+    g.add(at(shaded(limb(0.004, 0.004, 0.05, 6), C.steel), 0, 0.075, -0.06));
+    g.add(at(shaded(blob(0.025, 0.008, 0.025, 10, 4), C.steel), 0, 0.08, -0.06, 0.6, 0, 0));
+  },
+  gizmo: (g) => {
+    // A gold gadget with dials, a glowing bulb and a spring antenna.
+    g.add(at(box(0xe8c040, 0.14, 0.1, 0.12, 0.02), 0, 0.05, 0));
+    g.add(at(shaded(blob(0.03, 0.03, 0.03, 10, 6), 0x60ffe0), 0, 0.11, 0));
+    for (const x of [-0.04, 0.04])
+      g.add(at(shaded(limb(0.015, 0.015, 0.01, 10), C.red), x, 0.06, -0.06, Math.PI / 2, 0, 0));
+    g.add(at(shaded(limb(0.004, 0.004, 0.1, 6), C.steel), 0.05, 0.2, 0.04));
+    g.add(at(shaded(blob(0.012, 0.012, 0.012, 6, 4), C.red), 0.05, 0.2, 0.04));
+  },
+  nuclearCodes: (g) => {
+    // The football: black briefcase with a radiation sign and a gold handle.
+    g.add(at(labelled(0x2a2a30, radiation(), 0.3, 0.08, 0.22, 0.015), 0, 0.04, 0));
+    g.add(at(ring(0xe8c040, 0.03, 0.007, 10), 0, 0.04, -0.13, Math.PI / 2, 0, 0));
+    for (const x of [-0.1, 0.1]) g.add(at(box(0xe8c040, 0.025, 0.02, 0.01, 0.003), x, 0.07, -0.11));
+  },
+  tape: (g) => {
+    // A VHS tape marked TOP SECRET.
+    g.add(
+      at(
+        labelled(0x202024, label('TOP SECRET', '#f4f0e0', '#c01818'), 0.19, 0.025, 0.11, 0.004),
+        0,
+        0.0125,
+        0,
+      ),
+    );
+    // The spools show through the back edge.
+    for (const x of [-0.045, 0.045]) g.add(at(ring(0xe8e8e8, 0.02, 0.004, 10), x, 0.02, 0.05));
+  },
+  chiliRecipe: (g) => {
+    // A recipe card with a chili pepper on it.
+    g.add(
+      at(
+        labelled(
+          0xf2e8c8,
+          label('CHILI', '#f6eed0', '#b02010', 'BEST DAMN RECIPE'),
+          0.16,
+          0.006,
+          0.11,
+          0.002,
+        ),
+        0,
+        0.003,
+        0,
+      ),
+    );
+    // A real chili pepper lies beside the card.
+    g.add(at(shaded(limb(0.014, 0.004, 0.09, 8), C.red), 0.05, 0.014, 0.09, 0, 0.3, Math.PI / 2.2));
+    g.add(at(shaded(limb(0.004, 0.004, 0.02, 6), C.green), 0.005, 0.018, 0.08, 0, 0.3, -0.5));
+  },
+  proxMine: (g) => {
     // Squat olive disc with a sensor dome and a red light.
     g.add(can(C.olive, 0.11, 0.12, 0.05, 14));
     g.add(at(shaded(limb(0.1, 0.1, 0.01, 14), C.dark), 0, 0.06, 0));
@@ -100,6 +278,53 @@ const PROPS: Record<string, Build> = {
     g.add(at(shaded(blob(0.012, 0.01, 0.012, 8, 4), C.steel), 0.02, 0.012, 0));
   },
 };
+
+function radarFace(): THREE.Texture {
+  return customTexture('radar', 64, 64, (g) => {
+    const c = g.ctx;
+    c.fillStyle = '#0a2a14';
+    c.fillRect(0, 0, 64, 64);
+    c.strokeStyle = '#60ff90';
+    c.lineWidth = 2;
+    for (const r of [8, 18, 28]) {
+      c.beginPath();
+      c.arc(32, 32, r, 0, Math.PI * 2);
+      c.stroke();
+    }
+    c.fillStyle = '#ff4040';
+    c.beginPath();
+    c.arc(44, 22, 4, 0, Math.PI * 2);
+    c.fill();
+  });
+}
+
+function radiation(): THREE.Texture {
+  return customTexture('radiation', 64, 64, (g) => {
+    const c = g.ctx;
+    c.fillStyle = '#2a2a30';
+    c.fillRect(0, 0, 64, 64);
+    c.fillStyle = '#f0d020';
+    c.beginPath();
+    c.arc(32, 32, 24, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = '#111';
+    for (let i = 0; i < 3; i++) {
+      const a = (i * Math.PI * 2) / 3 - Math.PI / 2;
+      c.beginPath();
+      c.moveTo(32, 32);
+      c.arc(32, 32, 20, a - 0.5, a + 0.5);
+      c.fill();
+    }
+    c.fillStyle = '#f0d020';
+    c.beginPath();
+    c.arc(32, 32, 6, 0, Math.PI * 2);
+    c.fill();
+    c.fillStyle = '#111';
+    c.beginPath();
+    c.arc(32, 32, 4, 0, Math.PI * 2);
+    c.fill();
+  });
+}
 
 const templates = new Map<string, THREE.Group>();
 
