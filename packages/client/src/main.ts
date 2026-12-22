@@ -131,6 +131,16 @@ function showPanel(text: string): void {
   );
 }
 
+/** A banner at the top for server notices mid-game (new version, match closed, a bug). */
+function showNotice(text: string): void {
+  document.querySelector('#notice')?.remove();
+  const box = Object.assign(document.createElement('div'), { id: 'notice' });
+  const reload = Object.assign(document.createElement('button'), { textContent: 'Reload' });
+  reload.addEventListener('click', () => location.reload());
+  box.append(Object.assign(document.createElement('span'), { textContent: text }), reload);
+  document.body.append(box);
+}
+
 socket.onClose(() => {
   if (debug.phase === 'playing' || debug.phase === 'reconnecting') {
     if (debug.phase === 'playing')
@@ -143,7 +153,9 @@ socket.onClose(() => {
     }
   }
   debug.phase = 'disconnected';
-  showPanel('Disconnected from server. Reload to play again.');
+  showPanel(
+    'Lost the connection to the server. It may have restarted for an update. Reload to play again.',
+  );
 });
 
 let stamped = false;
@@ -168,7 +180,9 @@ socket.onMessage((msg) => {
       });
       return;
     case 'error':
-      showError(msg.message);
+      // On the title screen the form shows it; elsewhere a banner with a reload button.
+      if (debug.phase === 'start') showError(msg.message);
+      else showNotice(msg.message);
       return;
     case 'lobbyState':
       debug.phase = 'lobby';

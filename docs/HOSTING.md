@@ -44,6 +44,8 @@ This only works after M0 is merged, because that is when `render.yaml` and a run
 ## Things worth knowing as you learn
 
 - **Logs:** the service page in Render has a Logs tab with everything the server prints. This is the first place to look when something is wrong.
+  The server prints one JSON line per event: `server.start`, `match.create/join/start/end/drop/rejoin/leave/close`, `ws.close` (with the close code), a `stats` line every minute (sockets, matches by phase, memory), and `level:"error"` lines with a stack for anything that goes wrong (`ws.error`, `match.crash`, `message.crash`, `uncaughtException`). Search the Logs tab for `"level":"error"` first.
+- **Deploys during play:** Render sends SIGTERM to the old server when a new deploy goes live. The old server stops taking new matches, tells lobbies and results screens to reload, lets running matches finish (up to `maxShutdownDelaySeconds: 300` in render.yaml), then exits (`drain.start`, `drain.done`, `server.exit` in the log).
 - **A deploy restarts the server**, which ends any match in progress. Avoid merging mid-game.
 - **HTTPS and WSS:** Render provides the certificate. The game connects to the same address it was loaded from, so there is nothing to configure.
 - **Region:** pick the one closest to you and your friends when creating the service. Distance adds latency, which you feel in a shooter.
