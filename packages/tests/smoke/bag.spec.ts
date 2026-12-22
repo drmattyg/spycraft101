@@ -47,5 +47,12 @@ test('iPad: the hotbar switches guns, the bag crafts a trap from picked parts', 
   await expect(p.locator('#compass')).toBeVisible();
   await expect(p.locator('#compass')).toContainText(/mcguffin \d+ m/);
   await p.screenshot({ path: `${SHOTS}/bag-4-detector.png` });
+
+  // On a phone the map covers the MAP button: tapping the map closes it.
+  await p.tap('#touch button:has-text("MAP")');
+  await expect(p.locator('#map')).toBeVisible();
+  await p.screenshot({ path: `${SHOTS}/bag-5-map.png` });
+  await p.tap('#map');
+  await expect(p.locator('#map')).toBeHidden();
   await ctx.close();
 });

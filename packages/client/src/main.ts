@@ -287,6 +287,12 @@ function startMatch(seed: number, state: MoverState, ackSeq: number): void {
   map?.el.remove();
   map = new MapView(building);
   document.body.append(map.el);
+  // Tap the map anywhere to close it (iPhone: it covers the MAP button).
+  map.el.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (map?.open) map.toggle();
+  });
   if (rematch) {
     say('New building. Find the four mcguffins.');
     return;
@@ -1008,6 +1014,7 @@ function frame(now: number): void {
       if (me.placing) socket.send({ t: 'action', kind: 'cancelPlacement' });
       if (bag.open) toggleCraft();
       if (!helpPanel.hidden) toggleHelp();
+      if (map?.open) map.toggle();
     }
     if (p === 'use') socket.send({ t: 'action', kind: 'use' });
     if (p === 'useKey') socket.send({ t: 'action', kind: 'useKey' });

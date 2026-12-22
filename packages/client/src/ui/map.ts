@@ -46,7 +46,7 @@ export class MapView {
     // Floors side by side, ground floor on the left, so the map stays short enough for a landscape iPad.
     this.el.width = Math.max(PAD + floors * (this.gridW + PAD), 370);
     this.legendTop = PAD + this.gridH + LABEL + PAD;
-    this.el.height = this.legendTop + (LEGEND.length + 1) * LEGEND_LINE + PAD;
+    this.el.height = this.legendTop + (LEGEND.length + 2) * LEGEND_LINE + PAD;
     this.el.hidden = true;
     this.ctx = this.el.getContext('2d')!;
   }
@@ -141,6 +141,8 @@ export class MapView {
     const theirs = this.mcguffins.filter((m) => m.holder === 'opponent').length;
     c.fillStyle = '#ffd700';
     c.fillText(`You carry ${mine}, the other spy carries ${theirs}`, PAD, ly);
+    c.fillStyle = '#e8e4d8';
+    c.fillText('Tap the map or press M to close', PAD, ly + LEGEND_LINE);
     // You.
     if (current >= 0) {
       const floor = current === ROOF_INDEX ? TUNING.building.floors - 1 : b.rooms[current]!.floor;
