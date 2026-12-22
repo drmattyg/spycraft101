@@ -16,6 +16,7 @@ import {
   trapName,
   trapParts,
   weaponOfItem,
+  wrapAngle,
   findTarget,
   generateBuilding,
   roomAt,
@@ -229,6 +230,7 @@ let me: SelfStatus = {
   snared: 0,
   effects: { burning: 0, stunned: 0, poisoned: 0, woozy: 0, webbed: 0 },
   placing: null,
+  detector: null,
 };
 let traps: TrapState[] = [];
 /** Local clock time (ms) the current lock picking started, or null. */
@@ -330,7 +332,7 @@ function onSnapshot(s: SnapshotMsg): void {
   }
   if (s.inventory.length > inventory.length) sfx.play('pickup');
   const had = new Set(inventory.map((i) => i.id));
-  for (const it of s.inventory) if (!had.has(it.id)) showGot(it.kind);
+  for (const it of s.inventory) if (!had.has(it.id)) showGot(it);
   inventory = s.inventory;
   floorItems = s.floorItems;
   for (const c of s.openContainers) {
@@ -458,13 +460,43 @@ function say(text: string): void {
   setTimeout(() => line.remove(), 6000);
 }
 
+/** Mcguffin detector: a compass arrow at the top of the screen, and beeps that speed up as you close in. */
+const compass = Object.assign(document.createElement('div'), { id: 'compass', hidden: true });
+const compassArrow = Object.assign(document.createElement('span'), {
+  className: 'arrow',
+  textContent: '⬆',
+});
+const compassText = document.createElement('span');
+compass.append(compassArrow, compassText);
+document.body.append(compass);
+let nextDetectorBeep = 0;
+const DETECTOR = { beepFrom: 15, minMs: 140, msPerMetre: 90 };
+function drawDetector(now: number): void {
+  const d = me.detector;
+  compass.hidden = !d || me.dead || debug.phase !== 'playing';
+  if (!d || compass.hidden) return;
+  // Screen rotation is clockwise; yaw grows turning left.
+  const rel = wrapAngle(d.yaw - input.actions.yaw);
+  compassArrow.style.transform = `rotate(${-rel}rad)`;
+  const floors =
+    d.floors === 0
+      ? ''
+      : `  ${Math.abs(d.floors)} floor${Math.abs(d.floors) > 1 ? 's' : ''} ${d.floors > 0 ? 'up' : 'down'}`;
+  compassText.textContent = `🧭 mcguffin ${Math.round(d.dist)} m${floors}`;
+  if (d.floors === 0 && d.dist < DETECTOR.beepFrom && now >= nextDetectorBeep) {
+    sfx.play('beep', 0.4);
+    nextDetectorBeep = now + Math.max(DETECTOR.minMs, d.dist * DETECTOR.msPerMetre);
+  }
+}
+
 /** A big icon and name in the middle of the screen when something lands in your bag. */
 const toast = document.createElement('div');
 toast.id = 'toast';
 document.body.append(toast);
-function showGot(kind: ItemKind): void {
+function showGot(it: Item): void {
+  const name = it.kind === 'rigTrap' ? trapName(it.parts ?? []) : ITEMS[it.kind].name;
   const line = Object.assign(document.createElement('div'), {
-    textContent: `+ ${icon(kind)} ${ITEMS[kind].name}`,
+    textContent: `+ ${icon(it.kind)} ${name}`,
   });
   toast.append(line);
   while (toast.children.length > 3) toast.firstChild?.remove();
@@ -1115,6 +1147,7 @@ function frame(now: number): void {
     ? '1'
     : String(Math.max(0, 1 - me.hp / HURT.lowHp) * HURT.lowHpOpacity);
   deathPanel.hidden = !me.dead;
+  drawDetector(now);
   if (me.dead) deathPanel.textContent = `You are dead. Respawning in ${Math.ceil(me.respawnIn)}…`;
   scene?.setVisibleRooms(visibleRooms(b, room));
   scene?.setFloorItems(floorItems);

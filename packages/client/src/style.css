@@ -781,3 +781,30 @@ button.tile:hover:not(:disabled) {
   opacity: 0.35;
   filter: grayscale(1);
 }
+
+/* ---- Mcguffin detector compass ---- */
+#compass {
+  position: fixed;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 12px;
+  font-size: 18px;
+  font-weight: bold;
+  color: #111;
+  background: rgba(244, 238, 222, 0.88);
+  border: 2px solid #c9a227;
+  border-radius: 6px;
+  pointer-events: none;
+}
+#compass[hidden] {
+  display: none;
+}
+#compass .arrow {
+  display: inline-block;
+  font-size: 26px;
+  color: #b8860b;
+}

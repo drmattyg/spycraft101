@@ -29,6 +29,7 @@ export const ICONS: Record<ItemKind | 'fists', string> = {
   lockpick: '🗝️',
   snippers: '✂️',
   scanner: '📡',
+  mcguffinDetector: '🧭',
   gizmo: '⚙️',
   nuclearCodes: '☢️',
   tape: '📼',

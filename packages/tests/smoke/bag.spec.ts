@@ -41,5 +41,11 @@ test('iPad: the hotbar switches guns, the bag crafts a trap from picked parts', 
   await p.screenshot({ path: `${SHOTS}/bag-3-crafted.png` });
   await p.tap('#bag .close');
   await expect(p.locator('#bag')).toBeHidden();
+
+  // The mcguffin detector shows a compass at the top of the screen.
+  await send(p, { t: 'debugGive', kind: 'mcguffinDetector' });
+  await expect(p.locator('#compass')).toBeVisible();
+  await expect(p.locator('#compass')).toContainText(/mcguffin \d+ m/);
+  await p.screenshot({ path: `${SHOTS}/bag-4-detector.png` });
   await ctx.close();
 });

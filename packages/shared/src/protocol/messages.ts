@@ -6,7 +6,7 @@ import type { TrapKind } from '../content/traps.ts';
 import type { InputCommand, MoverState } from '../sim/movement.ts';
 import type { Vec3 } from '../util/math.ts';
 
-export const PROTOCOL_VERSION = 14;
+export const PROTOCOL_VERSION = 15;
 
 // ---- Client to server ----
 
@@ -187,6 +187,11 @@ export interface SelfStatus {
   effects: EffectTimes;
   /** Door chosen for a door gun, waiting for you to pick the furniture to mount it on. */
   placing: { itemId: number; door: number } | null;
+  /**
+   * With a mcguffin detector: the nearest mcguffin no one carries, as a world
+   * yaw to face it, metres away across the floor, and floors up (+) or down (-).
+   */
+  detector: { yaw: number; dist: number; floors: number } | null;
 }
 
 export type BusyKind = 'kick' | 'arm' | 'pick' | 'disarm';
