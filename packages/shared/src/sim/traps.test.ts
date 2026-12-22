@@ -37,7 +37,7 @@ function steps(s: MatchSim, seconds: number): void {
   for (let i = 0; i < seconds * TUNING.net.tickHz; i++) s.step();
 }
 
-/** A ground-floor room with a rug, a door and another piece of furniture. */
+/** A room with a rug, a door and another piece of furniture. */
 function setup() {
   const s = new MatchSim(4242, 7);
   s.addPlayer('a', 'walther');
@@ -45,11 +45,11 @@ function setup() {
   s.floorItems = [];
   for (const p of s.players.values()) p.inventory = [];
   const b = s.building;
-  for (let i = 0; i < 9; i++) {
+  for (let i = 0; i < b.rooms.length; i++) {
     const room = b.rooms[i]!;
     const rug = b.furniture.find((f) => f.room === i && f.kind === 'rug');
     const mount = b.furniture.find((f) => f.room === i && f.kind !== 'rug');
-    const door = b.doors.find((d) => (d.a === i || d.b === i) && room.floor === 0);
+    const door = b.doors.find((d) => d.a === i || d.b === i);
     if (rug && mount && door) return { s, room, rug, mount, door };
   }
   throw new Error('no suitable room');

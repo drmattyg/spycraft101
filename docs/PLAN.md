@@ -26,7 +26,7 @@ Matt's character and mcguffin lists are in [CONTENT.md](CONTENT.md), with the 4 
 
 ## 2. Game summary
 
-1v1 networked, first person, low-poly retro shooter with a heavy emphasis on booby traps. Two spies search a 9-room building (3 floors of 3 rooms in a row; it was 3x3x3 until Matt's first playtest on 2026-12-21) for 4 mcguffins. Whoever holds all 4 and reaches the helicopter on the roof wins.
+1v1 networked, first person, low-poly retro shooter with a heavy emphasis on booby traps. Two spies search an 18-room building (3 floors of 3x2 rooms; it was 3x3x3, then 9 rooms after Matt's first playtest, then 18 after playtest 3 on 2026-12-22) for 4 mcguffins. Whoever holds all 4 and reaches the helicopter on the roof wins.
 
 Agreed in the interview:
 
@@ -147,7 +147,7 @@ Tooling: Vite for the client, `tsx` or a plain `tsc` build for the server, Vites
 
 ### 6.1 World
 
-- Grid of 9 rooms (`gridX` 3 by `gridZ` 1 by 3 floors, tunable) addressed `(x, z, floor)`. Room interior about 8 x 8 m, 4 m high (tunable).
+- Grid of 18 rooms (`gridX` 3 by `gridZ` 2 by 3 floors, tunable) addressed `(x, z, floor)`. Room interior about 8 x 8 m, 4 m high (tunable).
 - Generator takes a seed and produces a room graph: build a random spanning tree over each floor's rooms so everything is connected, then add extra doors at random. Vertical links (ladders through a floor hatch) exist in only 1 or 2 rooms per floor boundary (tunable), to make it maze-like. One top-floor room has the roof ladder. The roof holds the helicopter.
 - Doors sit in the wall between horizontally adjacent rooms. State: open, closed or destroyed, locked or unlocked, optional trap anchor. A destroyed door is a permanent open doorway: it cannot be closed, locked or trapped.
 - Furniture per room is a random subset of: chest of drawers, TV, rug, wall painting (hides a wall safe), outlet. Each is a hiding spot and a trap anchor. Fire extinguisher flag is generated from M1 but unused until M2.

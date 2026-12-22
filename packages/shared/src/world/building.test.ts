@@ -25,9 +25,11 @@ describe('generateBuilding', () => {
   it('connects every room and the roof, for many seeds', () => {
     for (const seed of SEEDS) {
       const b = generateBuilding(seed);
-      expect(b.rooms).toHaveLength(9);
+      expect(b.rooms).toHaveLength(
+        TUNING.building.gridX * TUNING.building.gridZ * TUNING.building.floors,
+      );
       const seen = reachableRooms(b, roomIndex(0, 0, 0));
-      expect(seen.size, `seed ${seed}`).toBe(10);
+      expect(seen.size, `seed ${seed}`).toBe(b.rooms.length + 1);
       expect(seen.has(ROOF_INDEX)).toBe(true);
     }
   });
@@ -82,7 +84,9 @@ describe('generateBuilding', () => {
   it('places spawns in opposite ground-floor corner rooms', () => {
     const b = generateBuilding(99);
     expect(roomAt(b.spawns[0]!)).toBe(roomIndex(0, 0, 0));
-    expect(roomAt(b.spawns[1]!)).toBe(roomIndex(2, 0, 0));
+    expect(roomAt(b.spawns[1]!)).toBe(
+      roomIndex(TUNING.building.gridX - 1, TUNING.building.gridZ - 1, 0),
+    );
   });
 });
 
