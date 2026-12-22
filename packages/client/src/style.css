@@ -138,7 +138,8 @@ input {
   max-width: 96vw;
   max-height: 80vh;
   border: 2px solid #c9a227;
-  pointer-events: none;
+  object-fit: contain;
+  cursor: pointer;
 }
 #hud {
   white-space: pre;
