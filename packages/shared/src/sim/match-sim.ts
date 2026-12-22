@@ -13,6 +13,7 @@ import type {
   EntityState,
   FloorItemState,
   GameEvent,
+  SelfStatus,
   SnapshotMsg,
   SoundKind,
 } from '../protocol/messages.ts';
@@ -1642,6 +1643,7 @@ export class MatchSim {
         snared: Math.max(0, (p.snaredUntil - this.tick) / TUNING.net.tickHz),
         effects: this.effectTimes(p),
         placing: p.placing ? { itemId: p.placing.itemId, door: p.placing.door.id } : null,
+        detector: p.inventory.some((i) => i.kind === 'mcguffinDetector') ? this.detect(p) : null,
       },
       traps: this.traps
         .filter((t) => t.owner === p.id || (p.revealed.get(t.id) ?? 0) > this.tick)
@@ -1678,6 +1680,36 @@ export class MatchSim {
       timeLeft:
         this.endTick === null ? null : Math.max(0, (this.endTick - this.tick) / TUNING.net.tickHz),
     };
+  }
+
+  /** Where loose mcguffins lie: on a floor, in a container or in a dead spy's bag. */
+  private looseMcguffins(): Vec3[] {
+    const out: Vec3[] = [];
+    for (const f of this.floorItems) if (isMcguffin(f.item.kind)) out.push(f.pos);
+    for (const [fid, items] of this.containers)
+      if (items.some((i) => isMcguffin(i.kind)))
+        out.push(centreOf(this.building.furniture[fid]!.box));
+    for (const b of this.bags) if (b.items.some((i) => isMcguffin(i.kind))) out.push(b.pos);
+    return out;
+  }
+
+  /** The mcguffin detector's reading: the nearest loose mcguffin. */
+  private detect(p: SimPlayer): SelfStatus['detector'] {
+    const me = p.state.pos;
+    const floorOf = (v: Vec3) => this.building.rooms[roomAt(v)]?.floor ?? 0;
+    let best: SelfStatus['detector'] = null;
+    let bestScore = Infinity;
+    for (const at of this.looseMcguffins()) {
+      const dist = Math.hypot(at.x - me.x, at.z - me.z);
+      const floors = floorOf(at) - floorOf(me);
+      // A floor of stairs counts like 10 m of walking.
+      const score = dist + Math.abs(floors) * 10;
+      if (score < bestScore) {
+        bestScore = score;
+        best = { yaw: Math.atan2(-(at.x - me.x), -(at.z - me.z)), dist, floors };
+      }
+    }
+    return best;
   }
 
   /** Where each mcguffin is: carried, on a floor, in a container or in a dead spy's bag. */

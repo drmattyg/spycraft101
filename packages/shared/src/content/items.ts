@@ -43,6 +43,8 @@ export const ITEMS = {
   lockpick: { name: 'Lockpick', uses: 4, color: 0xb0b0c0 },
   /** Disarm a trap on a door or under a rug. A use is spent on each attempt. */
   snippers: { name: 'Snippers', uses: 3, color: 0xc04040 },
+  /** Points to the nearest mcguffin no one is carrying, and beeps faster as you get close. */
+  mcguffinDetector: { name: 'Mcguffin detector', color: 0x40c0a0 },
   /** Reveals traps in your room for a few seconds. */
   scanner: { name: 'Trap scanner', uses: 3, color: 0x30a0c0 },
   // The match objectives (CONTENT.md, M1 set).
@@ -100,5 +102,6 @@ export const ITEM_SPAWNS: { kind: ItemKind; count: number }[] = [
   { kind: 'propaneTank', count: 4 },
   { kind: 'explosive', count: 4 },
   { kind: 'armor', count: 4 },
+  { kind: 'mcguffinDetector', count: 2 },
   { kind: 'battery', count: 3 },
 ];

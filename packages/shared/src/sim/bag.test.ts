@@ -39,3 +39,33 @@ describe('a full bag', () => {
     });
   });
 });
+
+describe('mcguffin detector', () => {
+  it('reads only with the detector, and points at the nearest loose mcguffin', () => {
+    const s = new MatchSim(1234, 99);
+    s.addPlayer('a', 'walther');
+    const p = s.players.get('a')!;
+    p.inventory = [];
+    expect(s.snapshotFor('a')!.me.detector).toBeNull();
+    s.giveItem('a', makeItem(0, 'mcguffinDetector'));
+    // Put a mcguffin on the floor 3 m straight ahead (-z), the others far away in a bag.
+    const at = { ...p.state.pos, z: p.state.pos.z - 3 };
+    s.floorItems = [{ item: makeItem(901, 'gizmo'), pos: at, room: roomAt(at) }];
+    for (const items of s.containers.values())
+      for (let i = items.length - 1; i >= 0; i--)
+        if (items[i]!.kind === 'gizmo') items.splice(i, 1);
+    const d = s.snapshotFor('a')!.me.detector!;
+    expect(d.dist).toBeCloseTo(3);
+    expect(d.yaw).toBeCloseTo(0);
+    expect(d.floors).toBe(0);
+  });
+
+  it('reads nothing once no mcguffin is loose', () => {
+    const s = new MatchSim(1234, 99);
+    s.addPlayer('a', 'walther');
+    s.floorItems = [];
+    for (const items of s.containers.values()) items.length = 0;
+    s.giveItem('a', makeItem(0, 'mcguffinDetector'));
+    expect(s.snapshotFor('a')!.me.detector).toBeNull();
+  });
+});

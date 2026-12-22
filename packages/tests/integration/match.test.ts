@@ -526,6 +526,21 @@ describe('two bots over a real server', () => {
     b.close();
   }, 30000);
 
+  it('the mcguffin detector points somewhere (playtest 3)', async () => {
+    const a = new Bot(url);
+    await a.connect();
+    a.send({ t: 'createMatch', avatar: 'walther', solo: true, seed: 3, itemSeed: 3 });
+    await a.waitFor('lobbyState');
+    a.send({ t: 'ready' });
+    await a.waitFor('matchStart');
+    await a.waitFor('snapshot');
+    expect(a.snapshot!.me.detector).toBeNull();
+    a.send({ t: 'debugGive', kind: 'mcguffinDetector' });
+    const s = await a.waitFor('snapshot', (x) => x.me.detector !== null);
+    expect(s.me.detector!.dist).toBeGreaterThan(0);
+    a.close();
+  });
+
   it('fires the chicken gun: an egg hatches a chicken both spies can see (playtest 2)', async () => {
     const a = new Bot(url);
     const b = new Bot(url);
