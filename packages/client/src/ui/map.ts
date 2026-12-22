@@ -12,7 +12,7 @@ import {
 const NX = TUNING.building.gridX;
 const NZ = TUNING.building.gridZ;
 const LABEL = 18;
-const CELL = 60;
+const CELL = 56;
 const GAP = 4;
 const PAD = 22;
 const LEGEND_LINE = 17;
@@ -43,10 +43,9 @@ export class MapView {
     const floors = TUNING.building.floors;
     this.el = document.createElement('canvas');
     this.el.id = 'map';
-    // Floors stacked like the building: top floor at the top.
-    this.el.width = this.gridW + PAD * 2;
-    this.legendTop = PAD + floors * (this.gridH + LABEL + PAD);
-    this.el.width = Math.max(this.el.width, 370);
+    // Floors side by side, ground floor on the left, so the map stays short enough for a landscape iPad.
+    this.el.width = Math.max(PAD + floors * (this.gridW + PAD), 370);
+    this.legendTop = PAD + this.gridH + LABEL + PAD;
     this.el.height = this.legendTop + (LEGEND.length + 1) * LEGEND_LINE + PAD;
     this.el.hidden = true;
     this.ctx = this.el.getContext('2d')!;
@@ -61,9 +60,8 @@ export class MapView {
   }
 
   private cellOrigin(ix: number, iz: number, floor: number): [number, number] {
-    const row = TUNING.building.floors - 1 - floor;
-    const gy = PAD + row * (this.gridH + LABEL + PAD) + LABEL;
-    return [PAD + ix * (CELL + GAP), gy + iz * (CELL + GAP)];
+    const gx = PAD + floor * (this.gridW + PAD);
+    return [gx + ix * (CELL + GAP), PAD + LABEL + iz * (CELL + GAP)];
   }
 
   draw(self: Vec3, yaw: number, current: number): void {

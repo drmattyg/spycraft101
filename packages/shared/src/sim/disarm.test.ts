@@ -32,13 +32,13 @@ function setup() {
   s.floorItems = [];
   for (const p of s.players.values()) p.inventory = [];
   const b = s.building;
-  for (let i = 0; i < 9; i++) {
+  for (let i = 0; i < b.rooms.length; i++) {
     const room = b.rooms[i]!;
     const rug = b.furniture.find((f) => f.room === i && f.kind === 'rug');
     const mount = b.furniture.find(
       (f) => f.room === i && f.kind !== 'rug' && f.kind !== 'painting',
     );
-    const door = b.doors.find((d) => (d.a === i || d.b === i) && room.floor === 0);
+    const door = b.doors.find((d) => d.a === i || d.b === i);
     if (rug && mount && door) return { s, room, rug, mount, door };
   }
   throw new Error('no suitable room');

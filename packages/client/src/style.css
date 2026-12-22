@@ -136,8 +136,8 @@ input {
   top: 50%;
   transform: translate(-50%, -50%);
   max-width: 96vw;
+  max-height: 80vh;
   border: 2px solid #c9a227;
-  image-rendering: pixelated;
   pointer-events: none;
 }
 #hud {

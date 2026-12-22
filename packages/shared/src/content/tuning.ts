@@ -45,9 +45,9 @@ export const TUNING = {
     maxPlayers: 2,
   },
   building: {
-    /** Rooms along x and z on each floor (Matt, 2026-12-21: 3 rooms in a row, 3 floors). */
+    /** Rooms along x and z on each floor (Matt, 2026-12-21: 3 floors; playtest 3 asked for about 2x the rooms, so 3x2 per floor = 18). */
     gridX: 3,
-    gridZ: 1,
+    gridZ: 2,
     floors: 3,
     /** Room interior width and depth in metres. */
     roomSize: 8,
@@ -60,8 +60,8 @@ export const TUNING = {
     /** Chance of each extra door beyond the spanning tree. */
     extraDoorChance: 0.3,
     /** Ladders between each pair of floors. */
-    verticalLinksMin: 1,
-    verticalLinksMax: 2,
+    verticalLinksMin: 2,
+    verticalLinksMax: 3,
     hatchSize: 1.2,
     /** Gap between a hatch and the walls of its corner. Keep 0 so a climber pressed into the corner fits. */
     hatchInset: 0,

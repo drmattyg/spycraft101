@@ -118,7 +118,13 @@ describe('two bots over a real server', () => {
       if (!door || sim.doors[door.id]!.locked) continue;
       for (const [fid, items] of sim.containers) {
         const f = sim.building.furniture[fid]!;
-        if (f.room === home && f.kind === 'drawers' && items.some((i) => i.kind === 'key')) {
+        // No lockpick: with one, a locked door is picked instead of kicked.
+        if (
+          f.room === home &&
+          f.kind === 'drawers' &&
+          items.some((i) => i.kind === 'key') &&
+          !items.some((i) => i.kind === 'lockpick')
+        ) {
           target = { fid };
         }
       }
