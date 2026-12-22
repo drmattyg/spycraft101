@@ -98,18 +98,27 @@ function play(s: MatchSim, id: string, missAt = -1): void {
 
 const extra = () => ({ pos: null, fuseTick: null, near: new Set<string>() });
 
-function doorGun(s: MatchSim, door: DoorInfo, mount: FurnitureInfo): void {
-  s.traps.push({ id: 900, kind: 'doorGun', owner: 'b', door, furniture: null, mount, ...extra() });
+/** A revolver rigged on its own to the door. */
+function doorGun(s: MatchSim, door: DoorInfo): void {
+  s.traps.push({
+    id: 900,
+    kind: 'doorGun',
+    parts: ['revolver'],
+    owner: 'b',
+    door,
+    furniture: null,
+    ...extra(),
+  });
 }
 
 function snap(s: MatchSim, rug: FurnitureInfo): void {
   s.traps.push({
     id: 901,
     kind: 'snap',
+    parts: ['springSnap'],
     owner: 'b',
     door: null,
     furniture: rug,
-    mount: null,
     ...extra(),
   });
 }
@@ -130,8 +139,8 @@ describe('disarming', () => {
   });
 
   it('clears a door gun and hands you the trap; a snippers use is spent', () => {
-    const { s, door, mount, room } = setup();
-    doorGun(s, door, mount);
+    const { s, door, room } = setup();
+    doorGun(s, door);
     give(s, 'a', 'snippers');
     put(s, 'a', byDoor(door, room.bounds), centre(door.box));
     s.disarm('a');
@@ -141,7 +150,7 @@ describe('disarming', () => {
     play(s, 'a');
     expect(s.traps).toEqual([]);
     const inv = s.players.get('a')!.inventory;
-    expect(inv.map((i) => i.kind).sort()).toEqual(['doorGunTrap', 'snippers']);
+    expect(inv.map((i) => i.kind).sort()).toEqual(['revolver', 'snippers']);
     expect(inv.find((i) => i.kind === 'snippers')!.uses).toBe(2);
     // Opening the door now is safe.
     s.use('a');
@@ -149,28 +158,28 @@ describe('disarming', () => {
   });
 
   it('one miss sets the door gun off', () => {
-    const { s, door, mount, room } = setup();
-    doorGun(s, door, mount);
+    const { s, door, room } = setup();
+    doorGun(s, door);
     give(s, 'a', 'snippers');
     put(s, 'a', byDoor(door, room.bounds), centre(door.box));
     s.disarm('a');
     play(s, 'a', 1);
     expect(s.traps).toEqual([]);
     expect(s.players.get('a')!.busy).toBeNull();
-    expect(messages(s, 'b')).toContain('Your door gun went off.');
+    expect(messages(s, 'b')).toContain('Your simple trap went off.');
   });
 
   it('looking down at a rug works on the snap trap under it; a miss snaps you', () => {
-    const { s, rug, room, door, mount } = setup();
+    const { s, rug, room, door } = setup();
     snap(s, rug);
-    doorGun(s, door, mount);
+    doorGun(s, door);
     give(s, 'a', 'snippers', 'snippers');
     lookAtRug(s, 'a', rug, room.bounds);
     s.disarm('a');
     expect(s.players.get('a')!.busy?.furniture?.id).toBe(rug.id);
     play(s, 'a', 0);
     const a = s.players.get('a')!;
-    expect(a.hp).toBe(TUNING.combat.maxHp - 30);
+    expect(a.hp).toBe(TUNING.combat.maxHp - TUNING.traps.levelDamage[0]!);
     expect(a.snaredUntil).toBeGreaterThan(s.tick);
     // The door gun is untouched.
     expect(s.traps.map((t) => t.kind)).toEqual(['doorGun']);
@@ -187,14 +196,14 @@ describe('disarming', () => {
   });
 
   it('with a full bag the trap is destroyed instead', () => {
-    const { s, door, mount, room } = setup();
-    doorGun(s, door, mount);
+    const { s, door, room } = setup();
+    doorGun(s, door);
     give(s, 'a', 'snippers');
     while (s.players.get('a')!.inventory.length < TUNING.items.bagSize) give(s, 'a', 'string');
     put(s, 'a', byDoor(door, room.bounds), centre(door.box));
     s.disarm('a');
     play(s, 'a');
     expect(s.traps).toEqual([]);
-    expect(s.players.get('a')!.inventory.some((i) => i.kind === 'doorGunTrap')).toBe(false);
+    expect(s.players.get('a')!.inventory.some((i) => i.kind === 'revolver')).toBe(false);
   });
 });

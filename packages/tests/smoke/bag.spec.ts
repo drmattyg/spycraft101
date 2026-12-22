@@ -27,16 +27,16 @@ test('iPad: the hotbar switches guns, the bag crafts a trap from picked parts', 
   await expect(p.locator('#hud')).toContainText('RPG (2)');
   await p.screenshot({ path: `${SHOTS}/bag-1-hotbar.png` });
 
-  // Open the bag, pick the explosive and the battery, craft a proximity mine.
+  // Open the bag, pick the explosive and the battery, craft a nasty trap.
   await p.tap('#hotbar .bagbutton');
   await expect(p.locator('#bag')).toBeVisible();
   await p.tap('#bag .tile:has-text("Plastic explosive")');
-  await expect(p.locator('#bag .craftbar')).toContainText('Add 🔋 Battery');
+  await expect(p.locator('#bag .craftbar')).toContainText('Add one or two more parts');
   await p.tap('#bag .tile:has-text("Battery")');
-  await expect(p.locator('#bag .craftbar')).toContainText('Makes a Proximity mine');
+  await expect(p.locator('#bag .craftbar')).toContainText('Makes a Nasty trap: 85 damage');
   await p.screenshot({ path: `${SHOTS}/bag-2-picked.png` });
   await p.tap('#bag .craftbar .craft');
-  await expect(p.locator('#bag .tile:has-text("Proximity mine")')).toHaveClass(/selected/);
+  await expect(p.locator('#bag .tile:has-text("Nasty trap")')).toHaveClass(/selected/);
   await expect(p.locator('#bag .tile:has-text("Plastic explosive")')).toHaveCount(0);
   await p.screenshot({ path: `${SHOTS}/bag-3-crafted.png` });
   await p.tap('#bag .close');

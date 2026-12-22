@@ -1,14 +1,17 @@
 import {
-  COMPONENT_KINDS,
   ITEMS,
+  MAX_TRAP_PARTS,
   MCGUFFINS,
-  RECIPES,
-  TRAPS,
+  TRAP_PARTS,
+  TUNING,
   WEAPONS,
+  isDangerousPart,
   isMcguffin,
-  matchSelection,
-  missingFor,
-  trapOfItem,
+  isTrapPart,
+  trapEffects,
+  trapName,
+  trapParts,
+  validTrap,
   weaponOfItem,
   type Item,
   type ItemKind,
@@ -46,7 +49,7 @@ export interface BagState {
 
 export interface BagActions {
   equip(itemId: number | null): void;
-  craft(recipe: string): void;
+  craft(parts: number[]): void;
   selectTrap(itemId: number): void;
 }
 
@@ -100,10 +103,10 @@ export class Bag {
     this.draw();
   }
 
-  /** Crafts what the picked parts make, if anything. */
+  /** Crafts the picked parts into a trap, if they make one. */
   craftPicked(): void {
-    const m = matchSelection(this.pickedKinds());
-    if (m.t === 'exact') this.actions.craft(m.recipe.id);
+    const kinds = this.pickedKinds();
+    if (kinds.length >= 2 && validTrap(kinds)) this.actions.craft([...this.picked]);
   }
 
   private pickedKinds(): ItemKind[] {
@@ -114,20 +117,8 @@ export class Bag {
   private pick(kind: ItemKind): void {
     const owned = this.state.inventory.filter((i) => i.kind === kind);
     const free = owned.find((i) => !this.picked.includes(i.id));
-    if (free) this.picked.push(free.id);
+    if (free && this.picked.length < MAX_TRAP_PARTS) this.picked.push(free.id);
     else this.picked = this.picked.filter((id) => !owned.some((i) => i.id === id));
-    this.key = '';
-    this.draw();
-  }
-
-  /** Picks the parts a recipe needs from the bag. */
-  private pickRecipe(id: string): void {
-    const r = RECIPES.find((x) => x.id === id)!;
-    this.picked = [];
-    for (const n of r.needs) {
-      const have = this.state.inventory.filter((i) => i.kind === n.kind).slice(0, n.count);
-      this.picked.push(...have.map((i) => i.id));
-    }
     this.key = '';
     this.draw();
   }
@@ -166,8 +157,8 @@ export class Bag {
     out.push(guns);
 
     // Crafting.
-    out.push(el('h3', 'Make a trap  (tap the parts, then Craft)'));
-    const parts = inventory.filter((i) => COMPONENT_KINDS.has(i.kind));
+    out.push(el('h3', 'Make a trap  (tap 2 or 3 parts, then Craft)'));
+    const parts = inventory.filter((i) => isTrapPart(i.kind));
     const kinds = [...new Set(parts.map((i) => i.kind))];
     if (!kinds.length) out.push(el('p', 'No trap parts yet. Search drawers and cabinets.', 'none'));
     const partTiles = el('div', '', 'tiles');
@@ -178,52 +169,55 @@ export class Bag {
       ).length;
       const t = tile(kind, ITEMS[kind].name, have > 1 ? `${n}/${have}` : undefined);
       if (n > 0) t.classList.add('picked');
+      if (isDangerousPart(kind)) t.classList.add('dangerous');
       onTap(t, () => this.pick(kind));
       partTiles.append(t);
     }
     if (kinds.length) out.push(partTiles);
-    const m = matchSelection(this.pickedKinds());
+    const picked = this.pickedKinds();
+    const ok = picked.length >= 2 && validTrap(picked);
     const bar = el('div', '', 'craftbar');
     const go = el('button', 'Craft', 'craft');
-    go.disabled = m.t !== 'exact';
+    go.disabled = !ok;
     onTap(go, () => this.craftPicked());
-    const what =
-      m.t === 'exact'
-        ? `${icon(m.recipe.makes)} Makes a ${ITEMS[m.recipe.makes].name}`
-        : m.t === 'partial'
-          ? `Add ${m.add.map((a) => `${icon(a.kind)} ${ITEMS[a.kind].name}`).join(' + ')} for a ${ITEMS[m.recipe.makes].name}`
-          : this.picked.length
-            ? 'Those parts don’t make anything'
-            : 'Pick parts, or tap a recipe below';
-    bar.append(el('span', what, 'what'), go);
+    bar.append(el('span', craftHint(picked), 'what'), go);
     out.push(bar);
-    const recipes = el('div', '', 'recipes');
-    RECIPES.forEach((r, n) => {
-      const missing = missingFor(r, inventory);
-      const row = el('button', '', `recipe${missing.length ? '' : ' ready'}`);
-      const needs = r.needs.map((x) => `${icon(x.kind)} ${ITEMS[x.kind].name}`).join(' + ');
-      const trapKind = trapOfItem(r.makes);
-      row.append(
-        el('b', `${icon(r.makes)} ${r.name}  [${n + 1}]`),
-        el('span', `${needs}`, 'needs'),
+    const dmg = TUNING.traps.levelDamage;
+    out.push(
+      el(
+        'p',
+        `Damage: 1 part ${dmg[0]}, 2 parts ${dmg[1]}, 3 parts ${dmg[2]} (kills). ⚠️ parts work alone: T places them.`,
+        'rules',
+      ),
+    );
+    const legend = el('div', '', 'legend');
+    for (const [kind, def] of Object.entries(TRAP_PARTS)) {
+      legend.append(
+        el(
+          'div',
+          `${icon(kind as ItemKind)} ${ITEMS[kind as ItemKind].name}${def.dangerous ? ' ⚠️' : ''}: ${def.adds}`,
+        ),
       );
-      if (trapKind) row.append(el('span', TRAPS[trapKind].blurb, 'blurb'));
-      if (missing.length)
-        row.append(
-          el('span', `Missing: ${missing.map((x) => ITEMS[x.kind].name).join(', ')}`, 'missing'),
-        );
-      onTap(row, () => this.pickRecipe(r.id));
-      recipes.append(row);
-    });
-    out.push(recipes);
+    }
+    out.push(legend);
 
     // Traps ready to place.
-    const ready = inventory.filter((i) => trapOfItem(i.kind));
+    const ready = inventory.filter((i) => i.kind === 'rigTrap' || isDangerousPart(i.kind));
     out.push(el('h3', 'Traps ready  (T or TRAP places the selected one)'));
     if (!ready.length) out.push(el('p', 'None yet.', 'none'));
     const trapTiles = el('div', '', 'tiles');
     for (const it of ready) {
-      const t = tile(it.kind, ITEMS[it.kind].name);
+      const p = trapParts(it) ?? [];
+      const name = it.kind === 'rigTrap' ? trapName(p) : ITEMS[it.kind].name;
+      const t = tile(
+        it.kind === 'rigTrap'
+          ? p.includes('explosive')
+            ? 'explosive'
+            : (p.find(isDangerousPart) ?? 'rigTrap')
+          : it.kind,
+        name,
+        it.kind === 'rigTrap' ? p.map((k) => icon(k)).join('') : undefined,
+      );
       if (it.id === trap?.id) t.classList.add('selected');
       onTap(t, () => this.actions.selectTrap(it.id));
       trapTiles.append(t);
@@ -233,10 +227,7 @@ export class Bag {
     // Everything else.
     const rest = inventory.filter(
       (i) =>
-        !weaponOfItem(i.kind) &&
-        !trapOfItem(i.kind) &&
-        !COMPONENT_KINDS.has(i.kind) &&
-        !isMcguffin(i.kind),
+        !weaponOfItem(i.kind) && !isTrapPart(i.kind) && i.kind !== 'rigTrap' && !isMcguffin(i.kind),
     );
     out.push(el('h3', 'Other things'));
     if (!rest.length) out.push(el('p', 'Nothing else.', 'none'));
@@ -284,4 +275,17 @@ export class Hotbar {
     onTap(bag, this.openBag);
     this.root.replaceChildren(...tiles, bag);
   }
+}
+
+/** What the picked parts make, or what is missing. */
+function craftHint(picked: ItemKind[]): string {
+  if (!picked.length) return 'Tap parts to combine them';
+  if (!picked.some(isDangerousPart))
+    return 'Add a ⚠️ part: explosive, propane, revolver or spring snap';
+  if (picked.length === 1) return 'Add one or two more parts';
+  const fx = trapEffects(picked)
+    .map((e) => (e.kind === 'snared' ? 'stuck' : e.kind === 'burning' ? 'on fire' : e.kind))
+    .join(', ');
+  const dmg = TUNING.traps.levelDamage[picked.length - 1];
+  return `Makes a ${trapName(picked)}: ${dmg} damage${fx ? `, ${fx}` : ''}`;
 }

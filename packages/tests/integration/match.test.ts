@@ -314,7 +314,6 @@ describe('two bots over a real server', () => {
     const rb = building.rooms[home]!.bounds;
     const rc = { x: (rb.min.x + rb.max.x) / 2, z: (rb.min.z + rb.max.z) / 2 };
     const rug = building.furniture.find((f) => f.room === home && f.kind === 'rug')!;
-    const mount = building.furniture.find((f) => f.room === home && f.kind !== 'rug')!;
     const door = doorsOfRoom(building, home)[0]!;
     const centreOf = (box: { min: { x: number; z: number }; max: { x: number; z: number } }) => ({
       x: (box.min.x + box.max.x) / 2,
@@ -324,56 +323,57 @@ describe('two bots over a real server', () => {
     const armed = (n: number) =>
       a.waitFor('snapshot', (s) => s.busy === null && s.traps.length === n, 8000);
 
-    // Craft both traps from parts.
+    // Craft a revolver and string into a nasty trap; the spring snap works on its own.
     for (const kind of ['string', 'revolver', 'springSnap'] as const)
       a.send({ t: 'debugGive', kind });
     await a.waitFor('snapshot', (s) => s.inventory.length === 3);
-    a.send({ t: 'action', kind: 'craft', recipe: 'doorGun' });
-    a.send({ t: 'action', kind: 'craft', recipe: 'snap' });
-    await a.waitFor('snapshot', (s) =>
-      ['doorGunTrap', 'snapTrap'].every((k) => s.inventory.some((i) => i.kind === k)),
-    );
+    a.send({
+      t: 'action',
+      kind: 'craft',
+      parts: [trapId('string'), trapId('revolver')],
+    });
+    await a.waitFor('snapshot', (s) => s.inventory.some((i) => i.kind === 'rigTrap'));
 
-    // Door gun: tie the string to the door, then mount the gun on furniture.
+    // Rig it to the door in one step: aim at the door, T, hold still.
     const dc = centreOf(door.box);
     const inward =
       door.along === 'x'
         ? { x: 0, z: Math.sign(rc.z - dc.z) }
         : { x: Math.sign(rc.x - dc.x), z: 0 };
+    await a.walkTo(rc.x, rc.z, 0.5);
     await a.walkTo(dc.x + inward.x * 1.2, dc.z + inward.z * 1.2, 0.2);
     await a.face(dc.x, dc.z);
-    a.send({ t: 'action', kind: 'placeTrap', itemId: trapId('doorGunTrap') });
-    await a.waitFor('snapshot', (s) => s.me.placing?.door === door.id);
-    const mc = centreOf(mount.box);
-    const fwd = { x: -Math.sin(mount.facing), z: -Math.cos(mount.facing) };
-    await a.walkTo(rc.x, rc.z, 0.5);
-    await a.walkTo(mc.x + fwd.x * 1.2, mc.z + fwd.z * 1.2, 0.2);
-    await a.face(mc.x, mc.z);
-    a.send({ t: 'action', kind: 'placeTrap', itemId: trapId('doorGunTrap') });
+    a.send({ t: 'action', kind: 'placeTrap', itemId: trapId('rigTrap') });
     await armed(1);
-    // Snap trap under the rug (you can stand on it while arming).
+    expect(a.snapshot!.traps[0]!.door).toBe(door.id);
+    // The spring snap under the rug: stand on it and look down.
     const rugC = centreOf(rug.box);
     await a.walkTo(rugC.x, rugC.z, 0.2);
-    a.send({ t: 'action', kind: 'placeTrap', itemId: trapId('snapTrap') });
+    await a.lookDown();
+    a.send({ t: 'action', kind: 'placeTrap', itemId: trapId('springSnap') });
     await a.waitFor('snapshot', (s) => s.busy?.kind === 'arm');
     await armed(2);
+    expect(a.snapshot!.traps.find((t) => t.furniture === rug.id)?.parts).toEqual(['springSnap']);
 
     expect(a.snapshot!.traps.every((t) => t.mine)).toBe(true);
     // The opponent is never told about them.
     expect(b.messages.some((m) => m.t === 'snapshot' && m.traps.length > 0)).toBe(false);
 
-    // Opening the rigged door fires the gun.
-    await a.walkTo(rc.x, rc.z, 0.5);
+    // Opening the rigged door fires the gun. (Walk straight there: the room centre is the rug.)
     await a.walkTo(dc.x + inward.x * 1.2, dc.z + inward.z * 1.2, 0.2);
     await a.face(dc.x, dc.z);
     a.send({ t: 'action', kind: 'use' });
     await a.waitFor('snapshot', (s) =>
-      s.events.some((e) => e.t === 'message' && e.text.includes('door gun went off')),
+      s.events.some((e) => e.t === 'message' && e.text.includes('BANG!')),
     );
 
     // Stepping back onto the rug springs the snap trap, even on its owner.
-    await a.walkTo(rugC.x, rugC.z, 0.3);
-    const snapped = await a.waitFor('snapshot', (s) => s.me.snared > 0);
+    // It holds A still at the rug's edge, so the walk itself may not finish.
+    await a.walkTo(rugC.x, rugC.z, 0.3, 3000).catch(() => {});
+    // (The nasty door trap plus this one is more than 100 damage, so A may die of it.)
+    const snapped = await a.waitFor('snapshot', (s) =>
+      s.events.some((e) => e.t === 'message' && e.text.includes('SNAP!')),
+    );
     expect(snapped.traps).toEqual([]);
     a.close();
     b.close();
@@ -400,7 +400,6 @@ describe('two bots over a real server', () => {
     const home = roomAt(a.state!.pos);
     const rb = building.rooms[home]!.bounds;
     const rc = { x: (rb.min.x + rb.max.x) / 2, z: (rb.min.z + rb.max.z) / 2 };
-    const mount = building.furniture.find((f) => f.room === home && f.kind !== 'rug')!;
     const door = doorsOfRoom(building, home)[0]!;
     const dc = {
       x: (door.box.min.x + door.box.max.x) / 2,
@@ -410,29 +409,17 @@ describe('two bots over a real server', () => {
       door.along === 'x'
         ? { x: 0, z: Math.sign(rc.z - dc.z) }
         : { x: Math.sign(rc.x - dc.x), z: 0 };
-    a.send({ t: 'debugGive', kind: 'doorGunTrap' });
+    a.send({ t: 'debugGive', kind: 'revolver' });
     a.send({ t: 'debugGive', kind: 'snippers' });
     await a.waitFor('snapshot', (s) => s.inventory.length >= 2);
-    const trapId = a.snapshot!.inventory.find((i) => i.kind === 'doorGunTrap')!.id;
+    const trapId = a.snapshot!.inventory.find((i) => i.kind === 'revolver')!.id;
     await a.walkTo(rc.x, rc.z, 0.5);
     await a.walkTo(dc.x + inward.x * 1.2, dc.z + inward.z * 1.2, 0.2);
     await a.face(dc.x, dc.z);
     a.send({ t: 'action', kind: 'placeTrap', itemId: trapId });
-    await a.waitFor('snapshot', (s) => s.me.placing?.door === door.id);
-    const mc = {
-      x: (mount.box.min.x + mount.box.max.x) / 2,
-      z: (mount.box.min.z + mount.box.max.z) / 2,
-    };
-    const fwd = { x: -Math.sin(mount.facing), z: -Math.cos(mount.facing) };
-    await a.walkTo(rc.x, rc.z, 0.5);
-    await a.walkTo(mc.x + fwd.x * 1.2, mc.z + fwd.z * 1.2, 0.2);
-    await a.face(mc.x, mc.z);
-    a.send({ t: 'action', kind: 'placeTrap', itemId: trapId });
     await a.waitFor('snapshot', (s) => s.busy === null && s.traps.length === 1, 8000);
 
-    // Back to the door: R with snippers starts the disarm game.
-    await a.walkTo(rc.x, rc.z, 0.5);
-    await a.walkTo(dc.x + inward.x * 1.2, dc.z + inward.z * 1.2, 0.2);
+    // R with snippers at the door starts the disarm game.
     await a.face(dc.x, dc.z);
     a.send({ t: 'action', kind: 'disarm' });
     await a.pickLock();
@@ -440,7 +427,7 @@ describe('two bots over a real server', () => {
       s.events.some((e) => e.t === 'message' && e.text.startsWith('Disarmed')),
     );
     expect(done.traps).toEqual([]);
-    expect(done.inventory.some((i) => i.kind === 'doorGunTrap')).toBe(true);
+    expect(done.inventory.some((i) => i.kind === 'revolver')).toBe(true);
     expect(done.inventory.find((i) => i.kind === 'snippers')!.uses).toBe(ITEMS.snippers.uses - 1);
     a.close();
   });
@@ -457,10 +444,14 @@ describe('two bots over a real server', () => {
     const home = roomAt(a.state!.pos);
     const rb = building.rooms[home]!.bounds;
     const rc = { x: (rb.min.x + rb.max.x) / 2, z: (rb.min.z + rb.max.z) / 2 };
-    a.send({ t: 'debugGive', kind: 'proxMineTrap' });
-    await a.waitFor('snapshot', (s) => s.inventory.some((i) => i.kind === 'proxMineTrap'));
-    await a.walkTo(rc.x, rc.z, 0.3);
-    const mineId = a.snapshot!.inventory.find((i) => i.kind === 'proxMineTrap')!.id;
+    a.send({ t: 'debugGive', kind: 'explosive' });
+    await a.waitFor('snapshot', (s) => s.inventory.some((i) => i.kind === 'explosive'));
+    // Off the rug (rooms have one in the middle).
+    const rug = building.furniture.find((f) => f.room === home && f.kind === 'rug');
+    const spot = { x: rc.x, z: rug ? rug.box.min.z - 0.8 : rc.z };
+    await a.walkTo(spot.x, spot.z, 0.3);
+    await a.lookDown();
+    const mineId = a.snapshot!.inventory.find((i) => i.kind === 'explosive')!.id;
     a.send({ t: 'action', kind: 'placeTrap', itemId: mineId });
     await a.waitFor('snapshot', (s) => s.busy === null && s.traps.length === 1, 8000);
     const at = a.snapshot!.traps[0]!.pos!;
