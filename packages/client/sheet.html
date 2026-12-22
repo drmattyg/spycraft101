@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Spycraft 101 character sheet</title>
+    <style>
+      body {
+        margin: 0;
+        background: #111;
+        color: #eee;
+        font:
+          bold 18px system-ui,
+          sans-serif;
+      }
+      #title {
+        position: absolute;
+        top: 14px;
+        left: 0;
+        right: 0;
+        text-align: center;
+        font-size: 30px;
+      }
+      #names {
+        position: absolute;
+        bottom: 14px;
+        left: 0;
+        right: 0;
+        display: flex;
+      }
+      #names div {
+        flex: 1;
+        text-align: center;
+      }
+      canvas {
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="title"></div>
+    <canvas id="sheet"></canvas>
+    <div id="names"></div>
+    <script type="module" src="/src/sheet.ts"></script>
+  </body>
+</html>
