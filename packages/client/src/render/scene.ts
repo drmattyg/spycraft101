@@ -64,6 +64,24 @@ const DEATH_CAM = { fall: 0.6, floorEye: 0.25, roll: 1.25, pitch: 0.25 };
 
 /** View shake from blasts (metres of jitter at point blank, fading out by `boomRange`) and stuns. */
 const SHAKE = { boom: 0.25, boomRange: 12, stunned: 0.04, decay: 0.9 };
+/** Rapid fire shows its word at most this often, ms. */
+const WORD_GAP_MS = 600;
+/** Comic sound-effect words for each gun: the word and its colour. */
+const SHOT_WORDS: Partial<Record<WeaponKind, [string, string]>> = {
+  handgun: ['BANG!', '#ffd000'],
+  revolver: ['BLAM!', '#ffd000'],
+  shotgun: ['KA-BLAM!', '#ff8a00'],
+  smg: ['RAT-A-TAT!', '#ffd000'],
+  taser: ['ZZZAP!', '#80d0ff'],
+  laser: ['PEW!', '#ff4060'],
+  flamethrower: ['FWOOSH!', '#ff7a00'],
+  blowgun: ['PFFT!', '#90d040'],
+  rpg: ['WHOOSH!', '#ffd000'],
+  fartGun: ['BRAAAP!', '#a0c040'],
+  webShooter: ['THWIP!', '#ffffff'],
+  chickenGun: ['BAWK!', '#ffffff'],
+};
+
 /** Proximity mines are drawn a bit bigger than life so they read on the floor. */
 const MINE_SCALE = 1.5;
 /** Woozy sway, radians. */
@@ -96,6 +114,8 @@ export class GameScene {
   /** Your own status effects, for swaying and shaking the view. */
   private selfFx: EffectTimes = { burning: 0, stunned: 0, poisoned: 0, woozy: 0, webbed: 0 };
   private shakeAmount = 0;
+  /** When each gun last showed its comic word, so rapid fire doesn't stack them. */
+  private lastWord = new Map<string, number>();
   private roomGroups: THREE.Group[] = [];
   private doors: DoorView[] = [];
   private floorItemMeshes = new Map<number, THREE.Group>();
@@ -247,6 +267,15 @@ export class GameScene {
   shotFx(from: Vec3, to: Vec3, mine: boolean, weapon: WeaponKind): void {
     const a = new THREE.Vector3(from.x, from.y, from.z);
     const b = new THREE.Vector3(to.x, to.y, to.z);
+    const word = SHOT_WORDS[weapon];
+    const now = performance.now();
+    const key = `${weapon}:${mine}`;
+    if (word && now - (this.lastWord.get(key) ?? 0) > WORD_GAP_MS) {
+      this.lastWord.set(key, now);
+      // Over the shooter's gun when it's someone else; out where it lands when it's yours.
+      const at = mine ? a.clone().lerp(b, 0.6) : a.clone();
+      this.effects.word(word[0], at.add(new THREE.Vector3(0, 0.45, 0)), word[1], mine ? 0.7 : 1);
+    }
     switch (weapon) {
       case 'flamethrower':
         return this.effects.flameJet(a, b);

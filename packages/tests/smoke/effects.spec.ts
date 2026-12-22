@@ -41,10 +41,10 @@ test('new guns: equip the RPG and fire a rocket', async ({ browser }) => {
   await expect(p.locator('#hotbar')).toContainText('RPG');
   await p.keyboard.press('Digit4');
   await expect(p.locator('#hud')).toContainText('RPG (2)');
+  // Hold fire until the shot registers: a fixed short hold can fall between slow CI frames.
   await p.keyboard.down('KeyJ');
-  await p.waitForTimeout(100);
-  await p.keyboard.up('KeyJ');
   await expect(p.locator('#hud')).toContainText('RPG (1)');
+  await p.keyboard.up('KeyJ');
   await expect(p.locator('#feed'))
     .toContainText('BOOM', { timeout: 4000 })
     .catch(() => {});
