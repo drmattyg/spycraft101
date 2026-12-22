@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Aabb } from '@spycraft/shared';
+import { GAME_ART_STYLE } from './style.ts';
 
 /** Light reaching a point with a given surface normal, as linear RGB multipliers. */
 export type LightFn = (
@@ -114,6 +115,27 @@ export class LitMeshBuilder {
 export function bakedMaterial(
   map: THREE.Texture | null,
   color = 0xffffff,
+  cel = true,
 ): THREE.MeshBasicMaterial {
-  return new THREE.MeshBasicMaterial({ map, color, vertexColors: true });
+  const m = new THREE.MeshBasicMaterial({ map, color, vertexColors: true });
+  if (cel && GAME_ART_STYLE === 'comic') celBands(m);
+  return m;
+}
+
+/** Light levels the comic style snaps baked lighting to, so shading reads as flat cel bands. */
+export const CEL = { bands: 3, offset: 0.4, darkest: 0.3 };
+
+/** Snap a vertex-coloured material's baked light to a few flat bands. */
+function celBands(m: THREE.Material): void {
+  m.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <color_fragment>',
+      `{
+        float l = max(max(vColor.r, vColor.g), vColor.b);
+        float q = max(${CEL.darkest.toFixed(3)}, floor(l * ${CEL.bands.toFixed(1)} + ${CEL.offset.toFixed(3)}) / ${CEL.bands.toFixed(1)});
+        diffuseColor.rgb *= vColor.rgb * (q / max(l, 0.001));
+      }`,
+    );
+  };
+  m.customProgramCacheKey = () => 'cel';
 }

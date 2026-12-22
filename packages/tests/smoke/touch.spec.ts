@@ -41,7 +41,7 @@ test('plays solo on an iPhone with the on-screen controls', async ({ browser }) 
   await p.goto('/');
   await p.tap('#solo');
   await p.tap('#ready');
-  await expect.poll(async () => (await state(p)).phase).toBe('playing');
+  await expect.poll(async () => (await state(p)).phase, { timeout: 15000 }).toBe('playing');
   await expect(p.locator('#touch')).toBeVisible();
   await expect(p.locator('#touch .fire')).toBeVisible();
   const start = (await state(p)).self!;

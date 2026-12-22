@@ -15,15 +15,8 @@ import { customTexture, texture, type Painter } from './textures.ts';
  * lit, shiny materials. Animation is procedural (walk cycle, breathing, gun hold, falling).
  */
 
-export type ArtStyle = 'n64' | 'toon' | 'glossy' | 'comic';
-export const ART_STYLES: Record<ArtStyle, string> = {
-  n64: 'A. Retro N64 (baked shading)',
-  toon: 'B. Cel-shaded cartoon',
-  glossy: 'C. Glossy PS2-era',
-  comic: 'D. Comic caricature',
-};
-/** The style the game draws spies in: Matt picked comic caricature (2026-12-21). */
-export const GAME_ART_STYLE: ArtStyle = 'comic';
+export { ART_STYLES, GAME_ART_STYLE, type ArtStyle } from './style.ts';
+import { GAME_ART_STYLE, type ArtStyle } from './style.ts';
 
 type Outfit = 'tux' | 'catsuit' | 'disco' | 'fembot' | 'trench' | 'mac';
 type HairStyle = 'slick' | 'ponytail' | 'afroPuffs' | 'flip' | 'short';
