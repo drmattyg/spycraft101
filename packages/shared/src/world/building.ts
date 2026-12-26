@@ -69,7 +69,8 @@ export interface SolidPiece {
   box: Aabb;
   /** Room that draws this piece (ROOF_INDEX for the roof). */
   room: number;
-  kind: 'wall' | 'floor' | 'ceiling' | 'parapet';
+  /** 'cover' is a pillar or short wall inside a room to hide behind. */
+  kind: 'wall' | 'floor' | 'ceiling' | 'parapet' | 'cover';
 }
 
 export interface Building {
@@ -419,8 +420,12 @@ export function generateBuilding(seed: number): Building {
     slots = slots.filter((s) => clearOfHoles(boxFor(s, 'drawers')));
 
     const ext = slots.pop();
-    for (const kind of ['drawers', 'tv', 'painting', 'outlet'] as const) {
-      if (!rng.chance(FURNITURE[kind].chance)) continue;
+    const kinds: FurnitureKind[] = (['drawers', 'tv', 'painting', 'outlet'] as const).filter((k) =>
+      rng.chance(FURNITURE[k].chance),
+    );
+    // Every room gets one more container to search (Matt, 2026-12-26).
+    kinds.push(rng.chance(0.5) ? 'drawers' : 'tv');
+    for (const kind of kinds) {
       const slot = slots.shift();
       if (!slot) break;
       furniture.push({
@@ -450,6 +455,38 @@ export function generateBuilding(seed: number): Building {
       const box = aabb(cx - hw, o.y, cz - hd, cx + hw, o.y + d.h, cz + hd);
       if (clearOfHoles(box)) {
         furniture.push({ id: furniture.length, kind: 'rug', room: r.index, box, facing: 0 });
+      }
+    }
+
+    // Cover in some rooms: pillars or short walls on the diagonals between the
+    // centre and the corners, clear of the rug, the doorways' straight lines and the hatches.
+    const cv = B.cover;
+    const q = S * cv.quadrant;
+    const diag = rng.chance(0.5) ? 1 : -1;
+    const spots = [
+      { x: cx - q, z: cz - q * diag },
+      { x: cx + q, z: cz + q * diag },
+    ];
+    const roll = rng.next();
+    const top = o.y + B.roomHeight;
+    if (roll < cv.pillarChance) {
+      const h = cv.pillarSize / 2;
+      for (const p of spots.slice(0, 1 + rng.int(2))) {
+        solids.push({
+          box: aabb(p.x - h, o.y, p.z - h, p.x + h, top, p.z + h),
+          room: r.index,
+          kind: 'cover',
+        });
+      }
+    } else if (roll < cv.pillarChance + cv.wallChance) {
+      const hl = cv.wallLength / 2;
+      const ht = cv.wallThickness / 2;
+      for (const p of spots) {
+        const alongX = rng.chance(0.5);
+        const box = alongX
+          ? aabb(p.x - hl, o.y, p.z - ht, p.x + hl, o.y + cv.wallHeight, p.z + ht)
+          : aabb(p.x - ht, o.y, p.z - hl, p.x + ht, o.y + cv.wallHeight, p.z + hl);
+        solids.push({ box, room: r.index, kind: 'cover' });
       }
     }
   }

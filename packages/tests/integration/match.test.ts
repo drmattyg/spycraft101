@@ -14,6 +14,11 @@ import {
 } from '@spycraft/shared';
 import { Bot } from './bot.ts';
 
+/** Bots walk in straight lines, so some tests want a room without pillars or cover walls. */
+function hasCover(b: ReturnType<typeof generateBuilding>, room: number): boolean {
+  return b.solids.some((s) => s.kind === 'cover' && s.room === room);
+}
+
 let server: RunningServer;
 let url: string;
 
@@ -148,7 +153,7 @@ describe('two bots over a real server', () => {
       const sim = new MatchSim(seed, seed);
       const home = roomAt(sim.building.spawns[0]!);
       const door = doorsOfRoom(sim.building, home)[0];
-      if (!door || sim.doors[door.id]!.locked) continue;
+      if (!door || sim.doors[door.id]!.locked || hasCover(sim.building, home)) continue;
       for (const [fid, items] of sim.containers) {
         const f = sim.building.furniture[fid]!;
         // No lockpick: with one, a locked door is picked instead of kicked.
@@ -472,9 +477,12 @@ describe('two bots over a real server', () => {
   });
 
   it('drops a proximity mine, sets it off, burns, and uses the extinguisher (playtest 2)', async () => {
+    // A seed whose spawn room has no pillars or cover walls in the bot's way.
+    let seed = 5;
+    while (hasCover(generateBuilding(seed), roomAt(generateBuilding(seed).spawns[0]!))) seed++;
     const a = new Bot(url);
     await a.connect();
-    a.send({ t: 'createMatch', avatar: 'walther', solo: true, seed: 5, itemSeed: 5 });
+    a.send({ t: 'createMatch', avatar: 'walther', solo: true, seed, itemSeed: seed });
     await a.waitFor('lobbyState');
     a.send({ t: 'ready' });
     const start = await a.waitFor('matchStart');

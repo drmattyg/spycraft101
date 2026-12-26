@@ -57,7 +57,7 @@ export const TUNING = {
     gridZ: 2,
     floors: 3,
     /** Room interior width and depth in metres. */
-    roomSize: 8,
+    roomSize: 12,
     /** Room interior height. */
     roomHeight: 4,
     wallThickness: 0.2,
@@ -76,7 +76,19 @@ export const TUNING = {
     ladderTopClearance: 0.3,
     parapetHeight: 1.0,
     /** Furniture wall slots sit this far either side of a wall's centre (doors use the centre). */
-    furnitureSlotOffset: 2.4,
+    furnitureSlotOffset: 3.6,
+    /** Pillars and short walls to fight around (Matt, 2026-12-26). */
+    cover: {
+      /** Spots sit this fraction of the room size off the centre on each axis. */
+      quadrant: 0.22,
+      pillarChance: 0.35,
+      wallChance: 0.35,
+      pillarSize: 1.0,
+      wallLength: 2.6,
+      wallThickness: 0.3,
+      /** Above head height, so it blocks shots and sight. */
+      wallHeight: 2.4,
+    },
   },
   items: {
     /** Bag slots. */

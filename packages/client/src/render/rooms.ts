@@ -176,7 +176,8 @@ export function buildRoomShells(b: Building): THREE.Group[] {
     const r = b.rooms[s.room]!;
     const storey = STOREYS[r.floor % STOREYS.length]!;
     const light = roomLight(r);
-    if (s.kind === 'wall') set.get(storey.wall).addBox(s.box, light, { tile: 1.5 });
+    if (s.kind === 'wall' || s.kind === 'cover')
+      set.get(storey.wall).addBox(s.box, light, { tile: 1.5 });
     else if (s.kind === 'floor')
       set.get(storey.floor).addBox(s.box, light, { tile: storey.floorTile });
     else set.get('ceiling').addBox(s.box, light, { tile: 1.2 });

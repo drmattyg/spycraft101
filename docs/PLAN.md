@@ -147,7 +147,7 @@ Tooling: Vite for the client, `tsx` or a plain `tsc` build for the server, Vites
 
 ### 6.1 World
 
-- Grid of 18 rooms (`gridX` 3 by `gridZ` 2 by 3 floors, tunable) addressed `(x, z, floor)`. Room interior about 8 x 8 m, 4 m high (tunable).
+- Grid of 18 rooms (`gridX` 3 by `gridZ` 2 by 3 floors, tunable) addressed `(x, z, floor)`. Room interior about 12 x 12 m (8 until 2026-12-26), 4 m high (tunable). About 70% of rooms have cover: one or two pillars or two short walls, off the centre and the doorway lines.
 - Generator takes a seed and produces a room graph: build a random spanning tree over each floor's rooms so everything is connected, then add extra doors at random. Vertical links (ladders through a floor hatch) exist in only 1 or 2 rooms per floor boundary (tunable), to make it maze-like. One top-floor room has the roof ladder. The roof holds the helicopter.
 - Doors sit in the wall between horizontally adjacent rooms. State: open, closed or destroyed, locked or unlocked, optional trap anchor. A destroyed door is a permanent open doorway: it cannot be closed, locked or trapped.
 - Furniture per room is a random subset of: chest of drawers, TV, rug, wall painting (hides a wall safe), outlet. Each is a hiding spot and a trap anchor. Fire extinguisher flag is generated from M1 but unused until M2.

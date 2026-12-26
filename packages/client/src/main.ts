@@ -97,6 +97,7 @@ const input = new InputController(canvas);
 // Lets smoke tests look up or down without a captured mouse.
 (window as unknown as { __look: (pitch: number) => void }).__look = (pitch) =>
   (input.actions.pitch = pitch);
+(window as unknown as { __yaw: (yaw: number) => void }).__yaw = (yaw) => (input.actions.yaw = yaw);
 const sfx = new SoundBoard();
 if (input.touch) {
   document.body.classList.add('touch');
