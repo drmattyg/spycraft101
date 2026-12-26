@@ -537,4 +537,3 @@ export function blinkTraps(root: THREE.Object3D, now: number): void {
     if (o.userData.blink) o.visible = on;
   });
 }
-(window as any).__blink = blinkTraps;
