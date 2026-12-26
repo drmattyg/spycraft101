@@ -387,6 +387,10 @@ body.touch .panel button {
   z-index: 5;
 }
 
+#messages {
+  display: contents;
+}
+
 /* ---- Readable text (playtest 2): large black text on pale cards, at the bottom ---- */
 #hud,
 #prompt,
@@ -832,4 +836,62 @@ button.tile:hover:not(:disabled) {
 #notice button {
   font: inherit;
   padding: 6px 14px;
+}
+
+/* ---- iPhone (Matt, 2026-12-26): messages small, in a column on the left under the HUD ---- */
+@media (max-height: 500px) {
+  body.touch #hud {
+    font-size: 11px;
+    padding: 3px 6px;
+  }
+  body.touch #messages {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 2px;
+    position: fixed;
+    top: 62px;
+    left: calc(8px + env(safe-area-inset-left));
+    width: 32vw;
+    pointer-events: none;
+    z-index: 4;
+  }
+  body.touch #toast,
+  body.touch #feed {
+    position: static;
+    transform: none;
+    width: 100%;
+    align-items: flex-start;
+    gap: 2px;
+  }
+  body.touch #toast > div {
+    max-width: 100%;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    font-size: 13px;
+    padding: 1px 8px;
+    border-width: 1px;
+  }
+  body.touch #feed {
+    font-size: 12px;
+  }
+  body.touch #feed > div {
+    padding: 1px 6px;
+    border-width: 1px;
+  }
+  body.touch #prompt {
+    bottom: calc(76px + env(safe-area-inset-bottom));
+    max-width: 46vw;
+    font-size: 13px;
+    padding: 3px 8px;
+    border-width: 1px;
+  }
+  body.touch .hint {
+    top: 18%;
+    max-width: 46vw;
+    font-size: 12px;
+    padding: 3px 8px;
+    border-width: 1px;
+  }
 }
