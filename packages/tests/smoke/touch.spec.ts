@@ -76,5 +76,21 @@ test('plays solo on an iPhone with the on-screen controls', async ({ browser }) 
   );
   await p.tap('#bag .close');
   await expect(p.locator('#bag')).toBeHidden();
+
+  // Messages stay small, in a column on the left (Matt: they covered the whole iPhone screen).
+  for (const kind of ['bearTrap', 'proxMine', 'scanner'])
+    await p.evaluate((m) => (window as unknown as { __send: (m: object) => void }).__send(m), {
+      t: 'debugGive',
+      kind,
+    });
+  await expect(p.locator('#toast')).toContainText('scanner');
+  await p.tap('#touch button:has-text("TRAP")');
+  await expect(p.locator('#feed > div').first()).toBeVisible();
+  const vw = p.viewportSize()!.width;
+  for (const sel of ['#toast', '#feed']) {
+    const box = (await p.locator(sel).boundingBox())!;
+    expect(box.x + box.width).toBeLessThan(vw * 0.45);
+  }
+  await p.screenshot({ path: `${SHOTS}/touch-3-messages.png` });
   await ctx.close();
 });
