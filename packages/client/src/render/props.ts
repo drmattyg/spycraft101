@@ -223,6 +223,71 @@ const PROPS: Record<string, Build> = {
     g.add(at(shaded(limb(0.014, 0.004, 0.09, 8), C.red), 0.05, 0.014, 0.09, 0, 0.3, Math.PI / 2.2));
     g.add(at(shaded(limb(0.004, 0.004, 0.02, 6), C.green), 0.005, 0.018, 0.08, 0, 0.3, -0.5));
   },
+  bearTrap: (g) => {
+    // Sprung open flat: two half-moon steel jaws lined with teeth pointing up, a yellow
+    // trigger plate in the middle, a chain to a stake.
+    const jaw = 0x8a8e96;
+    const R = 0.15;
+    for (const s of [-1, 1]) {
+      const arc = new THREE.TorusGeometry(R, 0.012, 6, 14, Math.PI);
+      arc.rotateX(Math.PI / 2);
+      if (s < 0) arc.rotateY(Math.PI);
+      g.add(at(shaded(arc, jaw), 0, 0.012, 0));
+      for (let i = 1; i < 10; i++) {
+        const a = (i / 10) * Math.PI;
+        const x = Math.cos(a) * R;
+        const z = Math.sin(a) * R * s;
+        g.add(at(shaded(limb(0.001, 0.014, 0.04, 4).translate(0, 0.04, 0), 0xd8dce4), x, 0.012, z));
+      }
+    }
+    g.add(at(box(jaw, R * 2 + 0.06, 0.016, 0.03, 0.006), 0, 0.008, 0));
+    for (const s of [-1, 1]) g.add(at(ring(jaw, 0.03, 0.008, 10), s * (R + 0.03), 0.012, 0));
+    g.add(at(shaded(limb(0.05, 0.05, 0.01, 14), C.yellow), 0, 0.025, 0));
+    for (let i = 0; i < 4; i++)
+      g.add(
+        at(
+          ring(C.steel, 0.012, 0.003, 8),
+          R + 0.08 + i * 0.022,
+          0.005,
+          0.02,
+          0,
+          0,
+          i % 2 ? Math.PI / 2 : 0,
+        ),
+      );
+    g.add(at(shaded(limb(0.012, 0.002, 0.08, 6), C.dark), R + 0.18, 0.07, 0.02));
+  },
+  propaneTrap: (g) => {
+    // A propane tank wired to a red striker box with a fuse.
+    PROPS.propaneTank!(g);
+    g.add(at(box(C.red, 0.06, 0.05, 0.05, 0.008), -0.02, 0.025, 0.1));
+    g.add(at(box(C.yellow, 0.03, 0.006, 0.03, 0.003), -0.02, 0.053, 0.1));
+    g.add(at(ring(C.black, 0.05, 0.004, 10), 0.08, 0.06, 0.06, Math.PI / 2, 0.6, 0));
+  },
+  anvilTrap: (g) => {
+    // A cartoon anvil: black iron with a pointy horn, a rope tied round the waist.
+    const iron = 0x2a2c34;
+    g.add(at(box(iron, 0.22, 0.05, 0.14, 0.01), 0, 0.025, 0));
+    g.add(at(box(iron, 0.12, 0.07, 0.09, 0.01), 0, 0.085, 0));
+    g.add(at(box(iron, 0.3, 0.06, 0.15, 0.012), 0.02, 0.15, 0));
+    const horn = shaded(limb(0.06, 0.005, 0.16, 10, 0.8), iron);
+    g.add(at(horn, -0.13, 0.15, 0, 0, 0, -Math.PI / 2));
+    g.add(at(ring(0xc8a868, 0.075, 0.008, 12), 0, 0.09, 0, 0, 0, 0));
+    g.add(at(box(0xe8e8f0, 0.08, 0.002, 0.05, 0.002), 0.06, 0.181, 0));
+  },
+  trapUpgrade: (g) => {
+    // A general-purpose gizmo: chrome box, green up-arrow screen, a coil, knobs and a bulb.
+    g.add(at(labelled(0x6a7a8a, upArrow(), 0.14, 0.06, 0.12, 0.012), 0, 0.03, 0));
+    for (let i = 0; i < 4; i++)
+      g.add(at(ring(C.copper, 0.022, 0.005, 10), 0.09, 0.025 + i * 0.012, 0));
+    for (const [x, c] of [
+      [-0.04, C.red],
+      [0.0, C.yellow],
+    ] as const)
+      g.add(at(shaded(limb(0.01, 0.01, 0.015, 8), c), x, 0.075, -0.07, Math.PI / 2, 0, 0));
+    g.add(at(shaded(limb(0.004, 0.004, 0.06, 6), C.steel), -0.05, 0.12, 0.04));
+    g.add(at(shaded(blob(0.014, 0.014, 0.014, 8, 5), 0x80ffd0), -0.05, 0.125, 0.04));
+  },
   proxMine: (g) => {
     // Squat olive disc with a sensor dome and a red light.
     g.add(can(C.olive, 0.11, 0.12, 0.05, 14));
@@ -294,6 +359,25 @@ function radarFace(): THREE.Texture {
     c.fillStyle = '#ff4040';
     c.beginPath();
     c.arc(44, 22, 4, 0, Math.PI * 2);
+    c.fill();
+  });
+}
+
+function upArrow(): THREE.Texture {
+  return customTexture('upArrow', 64, 64, (g) => {
+    const c = g.ctx;
+    c.fillStyle = '#0a2a14';
+    c.fillRect(0, 0, 64, 64);
+    c.fillStyle = '#60ff90';
+    c.beginPath();
+    c.moveTo(32, 8);
+    c.lineTo(54, 32);
+    c.lineTo(40, 32);
+    c.lineTo(40, 56);
+    c.lineTo(24, 56);
+    c.lineTo(24, 32);
+    c.lineTo(10, 32);
+    c.closePath();
     c.fill();
   });
 }
@@ -385,4 +469,71 @@ export function rocketModel(): THREE.Group {
     g.add(at(fin, Math.cos(a) * 0.06, Math.sin(a) * 0.06, 0.12, 0, 0, a + Math.PI / 2));
   }
   return g;
+}
+
+/** How each trap level looks: level 1 is loud and blinks, level 3 is small, dark and quiet. */
+export const TRAP_LOOK = {
+  /** Model scale per level. */
+  scale: [1.3, 1, 0.85],
+  /** Colour multiplier per level (darker blends in). */
+  shade: [1, 0.75, 0.5],
+  /** Blink period of the level-1 warning light, ms. */
+  blinkMs: 600,
+};
+
+/**
+ * A placed trap at a level, standing on y = 0 (mines: facing +y, to be turned to the wall).
+ * Level 1 wears a big blinking warning light; call blinkTraps() each frame to flash it.
+ */
+export function trapModel(kind: string, level: number): THREE.Group {
+  const g = new THREE.Group();
+  const body = propModel(kind);
+  const L = Math.max(1, Math.min(3, level)) - 1;
+  const k = TRAP_LOOK.shade[L]!;
+  if (k !== 1)
+    body.traverse((o) => {
+      if (!(o instanceof THREE.Mesh)) return;
+      const darker = (m: THREE.Material) => {
+        const d = m.clone() as THREE.MeshBasicMaterial;
+        d.color.multiplyScalar(k);
+        return d;
+      };
+      o.material = Array.isArray(o.material) ? o.material.map(darker) : darker(o.material);
+    });
+  g.add(body);
+  g.scale.setScalar(TRAP_LOOK.scale[L]!);
+  if (L === 0) {
+    const top = new THREE.Box3().setFromObject(body).max.y;
+    g.add(at(shaded(limb(0.02, 0.025, 0.02, 8), C.dark), 0, top + 0.02, 0));
+    const bulb = new THREE.Mesh(
+      new THREE.SphereGeometry(0.035, 10, 6),
+      new THREE.MeshBasicMaterial({ color: 0xff2020 }),
+    );
+    bulb.position.y = top + 0.04;
+    bulb.userData.blink = true;
+    g.add(bulb);
+    // A soft red halo so it catches the eye across the room.
+    const halo = new THREE.Mesh(
+      new THREE.SphereGeometry(0.09, 10, 6),
+      new THREE.MeshBasicMaterial({
+        color: 0xff3030,
+        transparent: true,
+        opacity: 0.35,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      }),
+    );
+    halo.position.y = bulb.position.y;
+    halo.userData.blink = true;
+    g.add(halo);
+  }
+  return g;
+}
+
+/** Flash every level-1 warning light under `root`. */
+export function blinkTraps(root: THREE.Object3D, now: number): void {
+  const on = now % TRAP_LOOK.blinkMs < TRAP_LOOK.blinkMs / 2;
+  root.traverse((o) => {
+    if (o.userData.blink) o.visible = on;
+  });
 }
