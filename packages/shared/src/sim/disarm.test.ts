@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { TUNING } from '../content/tuning.ts';
+import { trapDamage } from '../content/traps.ts';
 import { makeItem } from './items.ts';
 import type { DoorInfo, FurnitureInfo } from '../world/building.ts';
 import type { Aabb } from '../world/collision.ts';
@@ -96,14 +97,14 @@ function play(s: MatchSim, id: string, missAt = -1): void {
   }
 }
 
-const extra = () => ({ pos: null, fuseTick: null, near: new Set<string>() });
+const extra = () => ({ pos: null, normal: null, fuseTick: null, near: new Set<string>() });
 
-/** A revolver rigged on its own to the door. */
+/** A level 2 anvil over the door. */
 function doorGun(s: MatchSim, door: DoorInfo): void {
   s.traps.push({
     id: 900,
-    kind: 'doorGun',
-    parts: ['revolver'],
+    kind: 'anvilTrap',
+    level: 2,
     owner: 'b',
     door,
     furniture: null,
@@ -114,8 +115,8 @@ function doorGun(s: MatchSim, door: DoorInfo): void {
 function snap(s: MatchSim, rug: FurnitureInfo): void {
   s.traps.push({
     id: 901,
-    kind: 'snap',
-    parts: ['springSnap'],
+    kind: 'bearTrap',
+    level: 1,
     owner: 'b',
     door: null,
     furniture: rug,
@@ -138,7 +139,7 @@ describe('disarming', () => {
     expect(messages(s, 'a')).toContain('You have no snippers.');
   });
 
-  it('clears a door gun and hands you the trap; a snippers use is spent', () => {
+  it('clears an anvil and hands you the trap; a snippers use is spent', () => {
     const { s, door, room } = setup();
     doorGun(s, door);
     give(s, 'a', 'snippers');
@@ -150,14 +151,15 @@ describe('disarming', () => {
     play(s, 'a');
     expect(s.traps).toEqual([]);
     const inv = s.players.get('a')!.inventory;
-    expect(inv.map((i) => i.kind).sort()).toEqual(['revolver', 'snippers']);
+    expect(inv.map((i) => i.kind).sort()).toEqual(['anvilTrap', 'snippers']);
+    expect(inv.find((i) => i.kind === 'anvilTrap')!.level).toBe(2);
     expect(inv.find((i) => i.kind === 'snippers')!.uses).toBe(2);
     // Opening the door now is safe.
     s.use('a');
-    expect(s.snapshotFor('a')!.events.some((e) => e.t === 'shot')).toBe(false);
+    expect(s.players.get('a')!.hp).toBe(TUNING.combat.maxHp);
   });
 
-  it('one miss sets the door gun off', () => {
+  it('one miss drops the anvil', () => {
     const { s, door, room } = setup();
     doorGun(s, door);
     give(s, 'a', 'snippers');
@@ -166,10 +168,10 @@ describe('disarming', () => {
     play(s, 'a', 1);
     expect(s.traps).toEqual([]);
     expect(s.players.get('a')!.busy).toBeNull();
-    expect(messages(s, 'b')).toContain('Your simple trap went off.');
+    expect(messages(s, 'b')).toContain('Your anvil trap (level 2) went off.');
   });
 
-  it('looking down at a rug works on the snap trap under it; a miss snaps you', () => {
+  it('looking down at a rug works on the bear trap under it; a miss snaps you', () => {
     const { s, rug, room, door } = setup();
     snap(s, rug);
     doorGun(s, door);
@@ -179,10 +181,10 @@ describe('disarming', () => {
     expect(s.players.get('a')!.busy?.furniture?.id).toBe(rug.id);
     play(s, 'a', 0);
     const a = s.players.get('a')!;
-    expect(a.hp).toBe(TUNING.combat.maxHp - TUNING.traps.levelDamage[0]!);
+    expect(a.hp).toBe(TUNING.combat.maxHp - trapDamage('bearTrap', 1));
     expect(a.snaredUntil).toBeGreaterThan(s.tick);
     // The door gun is untouched.
-    expect(s.traps.map((t) => t.kind)).toEqual(['doorGun']);
+    expect(s.traps.map((t) => t.kind)).toEqual(['anvilTrap']);
   });
 
   it('checking where there is no trap tells you so and still spends a use', () => {
@@ -199,11 +201,11 @@ describe('disarming', () => {
     const { s, door, room } = setup();
     doorGun(s, door);
     give(s, 'a', 'snippers');
-    while (s.players.get('a')!.inventory.length < TUNING.items.bagSize) give(s, 'a', 'string');
+    while (s.players.get('a')!.inventory.length < TUNING.items.bagSize) give(s, 'a', 'trapUpgrade');
     put(s, 'a', byDoor(door, room.bounds), centre(door.box));
     s.disarm('a');
     play(s, 'a');
     expect(s.traps).toEqual([]);
-    expect(s.players.get('a')!.inventory.some((i) => i.kind === 'revolver')).toBe(false);
+    expect(s.players.get('a')!.inventory.some((i) => i.kind === 'anvilTrap')).toBe(false);
   });
 });

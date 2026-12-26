@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { EFFECTS } from '../content/effects.ts';
 import { TUNING } from '../content/tuning.ts';
+import { TRAP_LEVELS, trapDamage } from '../content/traps.ts';
 import type { ItemKind } from '../content/items.ts';
 import type { FurnitureInfo } from '../world/building.ts';
 import type { Aabb } from '../world/collision.ts';
@@ -163,86 +164,81 @@ function closedContainer(s: MatchSim): FurnitureInfo {
 }
 
 describe('propane trap', () => {
-  it('crafts, hides in a closed drawer, and blows up on whoever opens it', () => {
+  function rigged(level: 1 | 2 | 3 = 2) {
     const s = setup();
-    s.craft('a', give(s, 'a', 'propaneTank', 'string'));
-    const trap = s.players.get('a')!.inventory.find((i) => i.kind === 'rigTrap')!;
-    expect(trap.parts).toEqual(['propaneTank', 'string']);
+    const id = s.giveItem('a', { ...makeItem(0, 'propaneTrap'), level })!.id;
     const f = closedContainer(s);
     inFront(s, 'a', f);
-    s.placeTrap('a', trap.id);
-    expect(s.players.get('a')!.busy?.kind).toBe('arm');
-    steps(s, TUNING.traps.armTime + 0.1);
-    expect(s.traps.map((t) => t.kind)).toEqual(['propane']);
-    // B opens it.
+    s.placeTrap('a', id);
+    expect(s.players.get('a')!.busy?.arm?.furniture?.id).toBe(f.id);
+    steps(s, TRAP_LEVELS.armSeconds[level - 1]! + 0.1);
+    expect(s.traps.map((t) => t.kind)).toEqual(['propaneTrap']);
+    return { s, f };
+  }
+
+  it('hides in the nearest closed drawer and blows up on whoever opens it', () => {
+    const { s, f } = rigged(2);
     put(s, 'a', roomCentre(s, f.room === 0 ? 8 : 0));
     inFront(s, 'b', f);
     s.snapshotFor('b');
     s.use('b');
     const snap = s.snapshotFor('b')!;
     expect(snap.events.some((e) => e.t === 'explosion' && e.kind === 'propane')).toBe(true);
-    expect(snap.me.hp).toBe(TUNING.combat.maxHp - TUNING.traps.levelDamage[1]!);
+    expect(snap.me.hp).toBe(TUNING.combat.maxHp - trapDamage('propaneTrap', 2));
     expect(snap.me.effects.burning).toBeGreaterThan(0);
     expect(s.traps).toEqual([]);
-    expect(messages(s, 'a')).toContain('Your nasty trap went off.');
+    expect(messages(s, 'a')).toContain('Your propane trap (level 2) went off.');
   });
 
-  it('aimed at an open container, goes on the floor instead', () => {
+  it('skips containers that are already open', () => {
     const s = setup();
-    const [id] = give(s, 'a', 'propaneTank');
     const f = closedContainer(s);
     inFront(s, 'a', f);
     s.use('a');
+    const [id] = give(s, 'a', 'propaneTrap');
     s.placeTrap('a', id!);
-    expect(s.players.get('a')!.busy?.arm?.furniture).toBeNull();
-    expect(s.players.get('a')!.busy?.arm?.pos).not.toBeNull();
+    expect(s.players.get('a')!.busy?.arm?.furniture?.id ?? null).not.toBe(f.id);
   });
 
-  it('snippers aimed at the container disarm it', () => {
-    const s = setup();
-    const [id] = give(s, 'a', 'propaneTank');
-    const f = closedContainer(s);
-    inFront(s, 'a', f);
-    s.placeTrap('a', id!);
-    steps(s, TUNING.traps.armTime + 0.1);
+  it('snippers aimed at the container disarm it, and you keep its level', () => {
+    const { s, f } = rigged(3);
     give(s, 'b', 'snippers');
     inFront(s, 'b', f);
     s.disarm('b');
     expect(s.players.get('b')!.busy?.furniture?.id).toBe(f.id);
     solve(s, 'b');
     expect(s.traps).toEqual([]);
-    expect(s.players.get('b')!.inventory.some((i) => i.kind === 'propaneTank')).toBe(true);
+    const back = s.players.get('b')!.inventory.find((i) => i.kind === 'propaneTrap');
+    expect(back?.level).toBe(3);
   });
 });
 
 describe('proximity mine', () => {
-  function armedMine() {
+  /** A throws a mine from the middle of a room at the wall it faces. */
+  function thrownMine() {
     const s = setup();
-    s.craft('a', give(s, 'a', 'explosive', 'battery'));
-    const mine = s.players.get('a')!.inventory.find((i) => i.kind === 'rigTrap')!;
-    // A ground-floor room with no rug, so the mine goes on the floor.
-    const bare = s.building.rooms.find(
-      (r) =>
-        r.index !== 0 &&
-        r.floor === 0 &&
-        !s.building.furniture.some((f) => f.room === r.index && f.kind === 'rug'),
-    )!;
-    const at = roomCentre(s, bare.index);
-    put(s, 'a', at, undefined, -1);
+    const id = s.giveItem('a', { ...makeItem(0, 'proxMine'), level: 1 })!.id;
+    const room = s.building.rooms.find((r) => r.index !== 0 && r.floor === 0)!;
+    // Off the middle: the doors are in the middle of the walls.
+    const at = { ...roomCentre(s, room.index), x: roomCentre(s, room.index).x + 3 };
+    put(s, 'a', at);
+    s.players.get('a')!.state.yaw = 0;
     put(s, 'b', roomCentre(s, 0));
-    s.placeTrap('a', mine.id);
-    steps(s, TUNING.traps.armTime + 0.1);
+    s.placeTrap('a', id);
+    steps(s, TRAP_LEVELS.armSeconds[0]! + 1.5);
     expect(s.traps.map((t) => t.kind)).toEqual(['proxMine']);
-    return { s, at };
+    return { s, at, mine: s.traps[0]! };
   }
 
-  it("doesn't go off under its owner, then beeps and blows up when someone comes close", () => {
-    const { s, at } = armedMine();
-    steps(s, 1);
+  it("doesn't go off under its thrower, then beeps and blows up when someone comes close", () => {
+    const { s, at, mine } = thrownMine();
+    const m = mine.pos!;
+    const n = mine.normal!;
+    // A walks up to it and away: still only the thrower, nothing happens.
+    put(s, 'a', { x: m.x + n.x * 3.5, y: at.y, z: m.z + n.z * 3.5 });
+    s.step();
     expect(s.traps).toHaveLength(1);
-    // A walks away; B walks up.
-    put(s, 'a', { ...at, x: at.x + 3.5 });
-    put(s, 'b', { ...at, x: at.x - 0.8 });
+    put(s, 'b', { x: m.x + n.x * 0.8, y: at.y, z: m.z + n.z * 0.8 });
     s.snapshotFor('b');
     s.step();
     expect(s.snapshotFor('b')!.events.some((e) => e.t === 'sound' && e.sound === 'beep')).toBe(
@@ -257,21 +253,26 @@ describe('proximity mine', () => {
     expect(s.traps).toEqual([]);
   });
 
-  it('the scanner shows it with its position; snippers looking down at it disarm it', () => {
-    const { s, at } = armedMine();
-    put(s, 'a', { ...at, x: at.x + 5 });
-    give(s, 'b', 'scanner', 'snippers');
-    const d = 2;
-    put(s, 'b', { ...at, x: at.x - d }, at, -Math.atan(TUNING.player.eyeHeight / d));
-    s.useScanner('b');
+  it('level 1 shows its position to others; snippers facing it disarm it', () => {
+    const { s, at, mine } = thrownMine();
+    const m = mine.pos!;
+    const n = mine.normal!;
+    put(s, 'a', { x: m.x + n.x * 5, y: at.y, z: m.z + n.z * 5 });
+    s.step();
+    give(s, 'b', 'snippers');
+    // Close enough to reach, not close enough to trip it.
+    const d = 1.6;
+    put(s, 'b', { x: m.x + n.x * d, y: at.y, z: m.z + n.z * d }, m);
+    s.traps[0]!.near.add('b');
     const seen = s.snapshotFor('b')!.traps;
     expect(seen).toHaveLength(1);
-    expect(seen[0]!.pos).toMatchObject({ x: at.x, z: at.z });
+    expect(seen[0]!.pos).toMatchObject({ x: m.x, z: m.z });
+    expect(seen[0]!.normal).toEqual(n);
     s.disarm('b');
     expect(s.players.get('b')!.busy?.kind).toBe('disarm');
     solve(s, 'b');
     expect(s.traps).toEqual([]);
-    const back = s.players.get('b')!.inventory.find((i) => i.kind === 'rigTrap');
-    expect(back?.parts).toEqual(['explosive', 'battery']);
+    const back = s.players.get('b')!.inventory.find((i) => i.kind === 'proxMine');
+    expect(back?.level).toBe(1);
   });
 });

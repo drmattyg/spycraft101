@@ -155,11 +155,11 @@ test('two players join, move, open a door, and use the map', async ({ browser })
   await a.screenshot({ path: `${SHOTS}/6-map.png` });
   await a.keyboard.press('KeyM');
 
-  // The bag explains how traps are made.
+  // The bag explains trap levels.
   await a.keyboard.press('Tab');
   await expect(a.locator('#bag')).toBeVisible();
-  await expect(a.locator('#bag')).toContainText('Make a trap');
-  await expect(a.locator('#bag')).toContainText('2 parts 85');
+  await expect(a.locator('#bag')).toContainText('Traps');
+  await expect(a.locator('#bag')).toContainText('Level 3: hidden, kills');
   await a.screenshot({ path: `${SHOTS}/7-crafting.png` });
   await a.keyboard.press('Tab');
   await expect(a.locator('#bag')).toBeHidden();

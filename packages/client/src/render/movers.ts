@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { ChickenState, HazardState, ProjectileState, Vec3 } from '@spycraft/shared';
 import type { Effects } from './effects.ts';
 import { webTexture } from './effects.ts';
-import { rocketModel } from './props.ts';
+import { propModel, rocketModel } from './props.ts';
 import { at, blob, limb, roundedBox, shaded } from './shapes.ts';
 
 /** Looks for things that move or linger: rockets, webs, eggs, gas clouds and chickens. */
@@ -132,7 +132,10 @@ export class Movers {
       (p): Moving => {
         let obj: THREE.Object3D;
         if (p.kind === 'rocket') obj = rocketModel();
-        else if (p.kind === 'web') {
+        else if (p.kind === 'proxMine') {
+          obj = propModel('proxMine');
+          obj.scale.setScalar(1.5);
+        } else if (p.kind === 'web') {
           const g = new THREE.Group();
           g.add(shaded(blob(0.07, 0.07, 0.07, 8, 6), LOOK.web));
           const m = new THREE.Mesh(this.quad, this.webMat);

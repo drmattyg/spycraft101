@@ -12,7 +12,7 @@ function fullBag(kind: ItemKind): MatchSim {
   s.floorItems = [];
   const p = s.players.get('a')!;
   p.inventory = [];
-  for (let i = 0; i < TUNING.items.bagSize; i++) s.giveItem('a', makeItem(0, 'string'));
+  for (let i = 0; i < TUNING.items.bagSize; i++) s.giveItem('a', makeItem(0, 'trapUpgrade'));
   const r = s.building.rooms[roomIndex(1, 0, 0)]!.bounds;
   const pos = { x: (r.min.x + r.max.x) / 2, y: r.min.y, z: (r.min.z + r.max.z) / 2 };
   p.state = { ...p.state, pos, yaw: -Math.PI / 2, pitch: -0.9 };
@@ -23,9 +23,9 @@ function fullBag(kind: ItemKind): MatchSim {
 
 describe('a full bag', () => {
   it('refuses ordinary items', () => {
-    const s = fullBag('battery');
+    const s = fullBag('scanner');
     s.use('a');
-    expect(s.players.get('a')!.inventory.some((i) => i.kind === 'battery')).toBe(false);
+    expect(s.players.get('a')!.inventory.some((i) => i.kind === 'scanner')).toBe(false);
   });
 
   it('always has room for a mcguffin', () => {

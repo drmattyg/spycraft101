@@ -122,14 +122,16 @@ export const TUNING = {
   /** Body armor: the share of one hit it stops, then it is spent. */
   armor: { reduction: 0.25 },
   traps: {
-    /** Seconds holding still to arm a trap. */
-    armTime: 1.5,
-    /** Damage by number of parts: a simple trap hurts, two parts nearly kill, three kill. */
-    levelDamage: [35, 85, 150],
     /** Seconds a scanner reveals the traps in your room. */
     scanSeconds: 10,
-    /** Height above the floor that a door gun fires at. */
+    /** Height above the floor where a trap on a door or in furniture sits. */
     gunHeight: 1.2,
+    /** A thrown mine flies at this speed, m/s, and sticks to the first wall it hits. */
+    mineThrowSpeed: 14,
+    /** A thrown mine that hits nothing within this range drops where it got to, metres. */
+    mineThrowRange: 16,
+    /** A thrown mine sticks at this height above the floor when it hits a wall. */
+    mineHeight: 1.0,
     /** Arming is heard within this many rooms. */
     armingNoiseRooms: 1,
     /** Disarming plays the lockpick game at this lock level (rings = level + extraRings). */
@@ -138,8 +140,8 @@ export const TUNING = {
     mineTriggerRadius: 1.4,
     /** Seconds from the first beep to the bang. */
     mineFuseSeconds: 0.8,
-    /** Disarming a mine: it must be this close to where you look, metres. */
-    mineDisarmReach: 1.0,
+    /** Disarming a mine: it must be this close to you, metres, and roughly in front. */
+    mineDisarmReach: 2.5,
     /** Explosions are heard this many rooms away. */
     blastNoiseRooms: 2,
   },

@@ -2,11 +2,11 @@ import type { EffectTimes } from '../content/effects.ts';
 import type { AvatarId } from '../content/avatars.ts';
 import type { Item, ItemKind } from '../content/items.ts';
 import type { WeaponKind } from '../content/weapons.ts';
-import type { TrapKind } from '../content/traps.ts';
+import type { TrapKind, TrapLevel } from '../content/traps.ts';
 import type { InputCommand, MoverState } from '../sim/movement.ts';
 import type { Vec3 } from '../util/math.ts';
 
-export const PROTOCOL_VERSION = 15;
+export const PROTOCOL_VERSION = 16;
 
 // ---- Client to server ----
 
@@ -199,15 +199,17 @@ export type BusyKind = 'kick' | 'arm' | 'pick' | 'disarm';
 /** A trap you know about: your own, or one your scanner revealed. */
 export interface TrapState {
   id: number;
-  /** Its look, from its strongest part. */
   kind: TrapKind;
-  parts: ItemKind[];
+  level: TrapLevel;
+  /** Anvil: the door it hangs over. */
   door: number | null;
+  /** Bear trap: its rug. Propane: its drawer, cabinet or safe. */
   furniture: number | null;
-  /** No longer used (door traps need no mount); always null. */
-  mount: number | null;
-  /** Where a floor trap (proximity mine) lies. */
+  /** Proximity mine: where it is stuck on the wall. */
   pos: Vec3 | null;
+  /** Proximity mine: the wall's outward direction, into the room. */
+  normal: { x: number; z: number } | null;
+  /** Yours (you always see your own). */
   mine: boolean;
 }
 export interface EntityState {
@@ -221,7 +223,7 @@ export interface EntityState {
   effects: EffectTimes;
 }
 export type ExplosionKind = 'propane' | 'mine' | 'rocket' | 'chicken';
-export type ProjectileKind = 'rocket' | 'web' | 'egg';
+export type ProjectileKind = 'rocket' | 'web' | 'egg' | 'proxMine';
 export type HazardKind = 'web' | 'gas';
 export interface HazardState {
   id: number;

@@ -221,6 +221,15 @@ M1 traps:
 - **String + revolver door trap.** Two clicks: the door, then a piece of furniture in the room to mount the gun. When the door opens, the server fires a real shot from the mount through the doorway. Whoever is in the line gets hit, so it is resolved by the same code as normal shooting.
 - **Spring snap under rug.** Triggers when anyone steps on the rug. Damage plus a 2 s snare.
 
+**Current design (Matt, 2026-12-26; replaces the parts and recipes above).** Four trap items, each with a level from 1 to 3, all data in `content/traps.ts`:
+
+- **Bear trap:** under a rug, snaps on whoever steps on it (damage and a snare).
+- **Propane trap:** in a closed drawer, TV cabinet or wall safe, a fireball when it is opened (blast and burning).
+- **Anvil trap:** over a closed door, drops on whoever opens or kicks it (damage and a stun).
+- **Proximity mine:** thrown flat in the direction you face, sticks to the first wall or furniture it hits, beeps and blows up when someone comes close (blast and burning).
+
+One generic **trap upgrade** gizmo raises any trap one level (pick the trap in the bag, tap Upgrade). Level 1 does 30 damage, blinks and is seen by anyone who can see its room; level 2 does 70 and is spotted only within 3 m; level 3 does 150 (kills through armor) and is never seen without a scanner. Setting takes 1, 2 or 3.5 s by level. T needs no aiming: the server picks the nearest free spot of the right kind in your room. The server decides who has spotted which trap and only sends those.
+
 Rules: traps fire once and are consumed. Owners are not immune to their own traps. Scanner: 3 charges, reveals all traps in your current room for 10 s. No disarming until M2, so the M1 counters are the scanner, taking another route, and jumping the rug.
 
 ### 6.7 Win condition

@@ -8,7 +8,7 @@ import { buildRoomShells, flatLight, MeshSet, roomLight, texturedMaterial } from
 import { StaticTexture } from './textures.ts';
 import { Effects, webTexture } from './effects.ts';
 import { Movers } from './movers.ts';
-import { propModel } from './props.ts';
+import { blinkTraps, trapModel } from './props.ts';
 import { buildViewModel, FIST_Z, muzzleFlash, type ViewModel } from './viewmodels.ts';
 import {
   type AvatarId,
@@ -333,7 +333,10 @@ export class GameScene {
     if (!dead) this.selfDead = 0;
   }
 
-  /** Traps you know about: yours, or ones your scanner revealed (theirs in red). */
+  /**
+   * Traps you know about: yours (blue), and others' you spotted or scanned
+   * (red). Level 1 traps carry a blinking light.
+   */
   setTraps(traps: TrapState[]): void {
     const b = this.building;
     if (!b) return;
@@ -343,50 +346,50 @@ export class GameScene {
       if (this.trapViews.has(t.id)) continue;
       const g = new THREE.Group();
       const color = t.mine ? 0x40c0ff : 0xff3030;
-      const rug = t.furniture === null ? undefined : b.furniture[t.furniture];
-      if (rug) {
-        const c = {
-          x: (rug.box.min.x + rug.box.max.x) / 2,
-          z: (rug.box.min.z + rug.box.max.z) / 2,
-        };
+      const f = t.furniture === null ? undefined : b.furniture[t.furniture];
+      if (f) {
+        const c = { x: (f.box.min.x + f.box.max.x) / 2, z: (f.box.min.z + f.box.max.z) / 2 };
         const ring = new THREE.Mesh(new THREE.RingGeometry(0.25, 0.4, 16), this.mat(color, true));
         ring.rotation.x = -Math.PI / 2;
-        ring.position.set(c.x, rug.box.max.y + 0.02, c.z);
+        ring.position.set(c.x, f.box.max.y + 0.02, c.z);
         g.add(ring);
+        // The trap itself sits on the rug or the container (it blinks at level 1).
+        const m = trapModel(t.kind, t.level);
+        m.position.set(c.x, f.box.max.y + 0.06, c.z);
+        g.add(m);
+      }
+      const door = t.door === null ? undefined : b.doors[t.door];
+      if (door) {
+        // The anvil sits on top of the door frame.
+        const anvil = trapModel('anvilTrap', t.level);
+        anvil.scale.setScalar(MINE_SCALE);
+        const c = {
+          x: (door.box.min.x + door.box.max.x) / 2,
+          z: (door.box.min.z + door.box.max.z) / 2,
+        };
+        anvil.position.set(c.x, door.box.max.y + 0.02, c.z);
+        if (door.along === 'z') anvil.rotation.y = Math.PI / 2;
+        g.add(anvil);
       }
       if (t.pos) {
-        // A proximity mine on the floor, with a coloured ring saying whose it is.
-        const mine = propModel('proxMine');
+        // A proximity mine stuck on a wall (face out along the normal), or lying on the floor.
+        const mine = trapModel('proxMine', t.level);
         mine.scale.setScalar(MINE_SCALE);
         mine.position.set(t.pos.x, t.pos.y, t.pos.z);
+        if (t.normal) {
+          const n = new THREE.Vector3(t.normal.x, 0, t.normal.z);
+          mine.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), n);
+        }
         g.add(mine);
         const ring = new THREE.Mesh(new THREE.RingGeometry(0.3, 0.38, 16), this.mat(color, true));
-        ring.rotation.x = -Math.PI / 2;
-        ring.position.set(t.pos.x, t.pos.y + 0.015, t.pos.z);
+        if (t.normal) ring.lookAt(t.normal.x, 0, t.normal.z);
+        else ring.rotation.x = -Math.PI / 2;
+        ring.position.set(
+          t.pos.x + (t.normal?.x ?? 0) * 0.02,
+          t.pos.y + (t.normal ? 0 : 0.015),
+          t.pos.z + (t.normal?.z ?? 0) * 0.02,
+        );
         g.add(ring);
-      }
-      const mount = t.mount === null ? undefined : b.furniture[t.mount];
-      const door = t.door === null ? undefined : b.doors[t.door];
-      if (mount && door) {
-        const y = b.rooms[mount.room]!.bounds.min.y + TUNING.traps.gunHeight;
-        const from = new THREE.Vector3(
-          (mount.box.min.x + mount.box.max.x) / 2,
-          y,
-          (mount.box.min.z + mount.box.max.z) / 2,
-        );
-        const to = new THREE.Vector3(
-          (door.box.min.x + door.box.max.x) / 2,
-          y,
-          (door.box.min.z + door.box.max.z) / 2,
-        );
-        const gun = boxMesh(
-          { min: { x: -0.12, y: -0.08, z: -0.12 }, max: { x: 0.12, y: 0.08, z: 0.12 } },
-          this.mat(color, true),
-        );
-        gun.position.copy(from);
-        g.add(gun);
-        const geo = new THREE.BufferGeometry().setFromPoints([from, to]);
-        g.add(new THREE.Line(geo, new THREE.LineBasicMaterial({ color })));
       }
       this.scene.add(g);
       this.trapViews.set(t.id, g);
@@ -778,6 +781,7 @@ export class GameScene {
   }
 
   render(eye: Vec3, yaw: number, pitch = 0): void {
+    for (const g of this.trapViews.values()) blinkTraps(g, performance.now());
     const now = performance.now();
     const dt = Math.min(0.1, (now - this.lastRender) / 1000);
     this.lastRender = now;

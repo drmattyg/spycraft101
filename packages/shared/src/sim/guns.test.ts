@@ -134,7 +134,7 @@ describe('one of each gun', () => {
     s.use('a');
   }
 
-  it('a second shotgun just adds its rounds; revolvers stack', () => {
+  it('a second shotgun or revolver just adds its rounds', () => {
     const s = duel(6);
     pickUp(s, 'shotgun');
     pickUp(s, 'shotgun');
@@ -143,6 +143,6 @@ describe('one of each gun', () => {
     expect(inv[0]!.uses).toBe(ITEMS.shotgun.uses * 2);
     pickUp(s, 'revolver');
     pickUp(s, 'revolver');
-    expect(s.players.get('a')!.inventory.filter((i) => i.kind === 'revolver')).toHaveLength(2);
+    expect(s.players.get('a')!.inventory.filter((i) => i.kind === 'revolver')).toHaveLength(1);
   });
 });
