@@ -2,12 +2,13 @@ import * as THREE from 'three';
 import { ROOF_INDEX, type Aabb, type Building, type RoomInfo } from '@spycraft/shared';
 import { bakedMaterial, LitMeshBuilder, type LightFn } from './lit-mesh.ts';
 import { texture, type TextureName } from './textures.ts';
+import { roomThemes, WALLPAPER, wallpaperTexture } from './themes.ts';
 
-/** Look of each storey, so you can tell floors apart at a glance. */
-const STOREYS: { wall: TextureName; floor: TextureName; floorTile: number }[] = [
-  { wall: 'wall0', floor: 'floor0', floorTile: 2 },
-  { wall: 'wall1', floor: 'floor1', floorTile: 2 },
-  { wall: 'wall2', floor: 'floor2', floorTile: 1 },
+/** Floor covering of each storey; walls get each room's theme wallpaper (themes.ts). */
+const STOREYS: { floor: TextureName; floorTile: number }[] = [
+  { floor: 'floor0', floorTile: 2 },
+  { floor: 'floor1', floorTile: 2 },
+  { floor: 'floor2', floorTile: 1 },
 ];
 
 /** Lighting tuning for the baked ceiling lamp in every room. */
@@ -32,12 +33,12 @@ export const ROOM_LIGHT = {
 
 const SUN = { dir: new THREE.Vector3(0.45, 1, 0.3).normalize(), ambient: 0.55, strength: 0.65 };
 
-const materials = new Map<string, THREE.Material>();
-export function texturedMaterial(name: TextureName): THREE.Material {
+const materials = new Map<TextureName | THREE.Texture, THREE.Material>();
+export function texturedMaterial(name: TextureName | THREE.Texture): THREE.Material {
   let m = materials.get(name);
   if (!m) {
     // Room light pools stay smooth: snapped to bands they look like stains.
-    m = bakedMaterial(texture(name), 0xffffff, false);
+    m = bakedMaterial(typeof name === 'string' ? texture(name) : name, 0xffffff, false);
     materials.set(name, m);
   }
   return m;
@@ -97,8 +98,8 @@ export const flatLight = (level = ROOM_LIGHT.flat): LightFn => {
 
 /** Shared builder for several textures that end up in one group. */
 export class MeshSet {
-  private builders = new Map<TextureName, LitMeshBuilder>();
-  get(name: TextureName): LitMeshBuilder {
+  private builders = new Map<TextureName | THREE.Texture, LitMeshBuilder>();
+  get(name: TextureName | THREE.Texture): LitMeshBuilder {
     let b = this.builders.get(name);
     if (!b) {
       b = new LitMeshBuilder();
@@ -166,6 +167,7 @@ function addCasing(set: MeshSet, r: RoomInfo, gap: Aabb, along: 'x' | 'z'): void
  */
 export function buildRoomShells(b: Building): THREE.Group[] {
   const sets = Array.from({ length: b.rooms.length + 1 }, () => new MeshSet());
+  const themes = roomThemes(b.seed, b.rooms.length);
   for (const s of b.solids) {
     const set = sets[s.room]!;
     if (s.room === ROOF_INDEX) {
@@ -176,7 +178,8 @@ export function buildRoomShells(b: Building): THREE.Group[] {
     const r = b.rooms[s.room]!;
     const storey = STOREYS[r.floor % STOREYS.length]!;
     const light = roomLight(r);
-    if (s.kind === 'wall') set.get(storey.wall).addBox(s.box, light, { tile: 1.5 });
+    if (s.kind === 'wall')
+      set.get(wallpaperTexture(themes[s.room]!)).addBox(s.box, light, { tile: WALLPAPER.tile });
     else if (s.kind === 'floor')
       set.get(storey.floor).addBox(s.box, light, { tile: storey.floorTile });
     else set.get('ceiling').addBox(s.box, light, { tile: 1.2 });
