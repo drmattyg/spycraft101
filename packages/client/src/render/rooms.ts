@@ -178,7 +178,7 @@ export function buildRoomShells(b: Building): THREE.Group[] {
     const r = b.rooms[s.room]!;
     const storey = STOREYS[r.floor % STOREYS.length]!;
     const light = roomLight(r);
-    if (s.kind === 'wall')
+    if (s.kind === 'wall' || s.kind === 'cover')
       set.get(wallpaperTexture(themes[s.room]!)).addBox(s.box, light, { tile: WALLPAPER.tile });
     else if (s.kind === 'floor')
       set.get(storey.floor).addBox(s.box, light, { tile: storey.floorTile });

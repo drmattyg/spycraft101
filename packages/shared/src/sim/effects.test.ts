@@ -220,7 +220,14 @@ describe('proximity mine', () => {
     const s = setup();
     s.craft('a', give(s, 'a', 'explosive', 'battery'));
     const mine = s.players.get('a')!.inventory.find((i) => i.kind === 'rigTrap')!;
-    const at = roomCentre(s, 4);
+    // A ground-floor room with no rug, so the mine goes on the floor.
+    const bare = s.building.rooms.find(
+      (r) =>
+        r.index !== 0 &&
+        r.floor === 0 &&
+        !s.building.furniture.some((f) => f.room === r.index && f.kind === 'rug'),
+    )!;
+    const at = roomCentre(s, bare.index);
     put(s, 'a', at, undefined, -1);
     put(s, 'b', roomCentre(s, 0));
     s.placeTrap('a', mine.id);

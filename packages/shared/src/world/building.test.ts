@@ -105,3 +105,56 @@ describe('roomAt', () => {
     expect(roomAt({ x: -1, y: 0, z: 1 })).toBe(-1);
   });
 });
+
+describe('cover and furniture (bigger rooms, 2026-12-26)', () => {
+  const overlaps2d = (
+    a: { min: { x: number; z: number }; max: { x: number; z: number } },
+    b: { min: { x: number; z: number }; max: { x: number; z: number } },
+  ) => a.min.x < b.max.x && a.max.x > b.min.x && a.min.z < b.max.z && a.max.z > b.min.z;
+
+  it('puts pillars or cover walls in some rooms, never on a rug, furniture, hatch, doorway line or spawn', () => {
+    let rooms = 0;
+    let covered = 0;
+    for (const seed of SEEDS.slice(0, 60)) {
+      const b = generateBuilding(seed);
+      for (const r of b.rooms) {
+        rooms++;
+        const cover = b.solids.filter((s) => s.kind === 'cover' && s.room === r.index);
+        if (cover.length) covered++;
+        const cx = (r.bounds.min.x + r.bounds.max.x) / 2;
+        const cz = (r.bounds.min.z + r.bounds.max.z) / 2;
+        const lane = B.doorWidth;
+        for (const c of cover) {
+          for (const f of b.furniture.filter((f) => f.room === r.index))
+            expect(overlaps2d(c.box, f.box)).toBe(false);
+          for (const l of b.ladders) expect(overlaps2d(c.box, l.volume)).toBe(false);
+          // Doors sit on the wall centres; keep their straight lines into the room clear.
+          expect(c.box.min.x < cx + lane && c.box.max.x > cx - lane).toBe(false);
+          expect(c.box.min.z < cz + lane && c.box.max.z > cz - lane).toBe(false);
+          for (const sp of b.spawns) expect(pointInBox2d(sp, c.box)).toBe(false);
+        }
+      }
+    }
+    expect(covered / rooms).toBeGreaterThan(0.5);
+    expect(covered / rooms).toBeLessThan(0.85);
+  });
+
+  it('gives every room at least one container to search', () => {
+    for (const seed of SEEDS.slice(0, 60)) {
+      const b = generateBuilding(seed);
+      for (const r of b.rooms) {
+        const n = b.furniture.filter(
+          (f) => f.room === r.index && (f.kind === 'drawers' || f.kind === 'tv'),
+        ).length;
+        expect(n).toBeGreaterThanOrEqual(1);
+      }
+    }
+  });
+});
+
+function pointInBox2d(
+  p: { x: number; z: number },
+  b: { min: { x: number; z: number }; max: { x: number; z: number } },
+): boolean {
+  return p.x >= b.min.x && p.x <= b.max.x && p.z >= b.min.z && p.z <= b.max.z;
+}
