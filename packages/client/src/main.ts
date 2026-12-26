@@ -474,7 +474,10 @@ prompt.id = 'prompt';
 document.body.append(prompt);
 const feed = document.createElement('div');
 feed.id = 'feed';
-document.body.append(feed);
+/** Holds the pickup toast and the message feed; on a phone it stacks them in one small column. */
+const messages = Object.assign(document.createElement('div'), { id: 'messages' });
+document.body.append(messages);
+messages.append(feed);
 
 function say(text: string): void {
   const line = Object.assign(document.createElement('div'), { textContent: text });
@@ -515,7 +518,7 @@ function drawDetector(now: number): void {
 /** A big icon and name in the middle of the screen when something lands in your bag. */
 const toast = document.createElement('div');
 toast.id = 'toast';
-document.body.append(toast);
+messages.prepend(toast);
 function showGot(it: Item): void {
   const name = isTrapKind(it.kind) ? trapKindLabel(it.kind, trapLevel(it)) : ITEMS[it.kind].name;
   const line = Object.assign(document.createElement('div'), {
