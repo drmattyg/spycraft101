@@ -40,7 +40,7 @@ export interface WeaponDef {
   };
   /** Leaves a cloud where the shot ends (the fart gun). */
   cloud?: true;
-  /** You can carry more than one (revolvers are trap parts). */
+  /** You can carry more than one. */
   stacks?: true;
 }
 
@@ -98,7 +98,6 @@ export const WEAPONS = {
     falloffMin: 1,
     noiseRooms: 2,
     color: 0x5a4a3a,
-    stacks: true,
   },
   shotgun: {
     ...gun,

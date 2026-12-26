@@ -2,133 +2,121 @@ import type { EffectKind } from './effects.ts';
 import type { ItemKind } from './items.ts';
 
 /**
- * Traps are built from parts. Any dangerous part can be placed on its own as a
- * simple trap; any two or three parts (at least one dangerous) craft a stronger
- * one. Damage depends only on how many parts went in; each part adds its own
- * effect on top.
+ * Four kinds of trap (Matt, 2026-12-26), each upgraded from level 1 to 3 with
+ * a "trap upgrade" gizmo. T puts a trap in its own kind of spot in your room:
+ *
+ * - bear trap: under a rug, snaps on whoever steps on it;
+ * - propane: in a drawer, cabinet or safe, a fireball when it is opened;
+ * - anvil: over a door, drops on whoever opens it;
+ * - proximity mine: thrown at the wall you face, blows up when someone comes close.
+ *
+ * Level 1 is easy to spot (a blinking light) and does little damage; level 2
+ * is harder to spot and does a lot; level 3 is hidden and kills. Higher levels
+ * take longer to set.
  */
+export type TrapKind = 'bearTrap' | 'propaneTrap' | 'anvilTrap' | 'proxMine';
+export type TrapLevel = 1 | 2 | 3;
+export const MAX_TRAP_LEVEL: TrapLevel = 3;
 
-/** What a trap looks and sounds like: picked from its strongest part. */
-export type TrapKind = 'doorGun' | 'snap' | 'propane' | 'proxMine';
+/** Where a kind of trap goes. */
+export type TrapSpot = 'rug' | 'container' | 'door' | 'wall';
 
-/** What sets a trap off: where it was placed decides. */
-export type TrapTrigger = 'doorOpened' | 'steppedOn' | 'containerOpened' | 'proximity';
+/** A value per level: [level 1, level 2, level 3]. */
+type PerLevel = readonly [number, number, number];
 
-export interface TrapPartDef {
-  /** Can be placed on its own as a simple trap. */
-  dangerous: boolean;
-  /** Status effect on whoever sets it off. */
-  effect?: { kind: 'snared' | EffectKind; seconds: number };
-  /** Blows up: everyone near takes damage too, not only whoever set it off. */
-  blast?: number;
-  /** Look, when this is the strongest part. */
-  style: TrapKind;
-  /** What it adds, for the bag. */
-  adds: string;
+export interface TrapDef {
+  name: string;
+  spot: TrapSpot;
+  /** Damage to whoever sets it off. */
+  damage: PerLevel;
+  /** Status effect on whoever sets it off (and on anyone a blast reaches). */
+  effect?: { kind: 'snared' | EffectKind; seconds: PerLevel };
+  /** Blows up: everyone near takes damage too, less with distance. Radius in metres. */
+  blast?: PerLevel;
+  /** What the victim reads. */
+  cry: string;
+  /** Short note for the bag. */
+  does: string;
 }
 
-export const TRAP_PARTS = {
-  explosive: {
-    dangerous: true,
-    blast: 3,
-    effect: { kind: 'burning', seconds: 6 },
-    style: 'proxMine',
-    adds: 'blows up, sets on fire',
+export const TRAPS = {
+  bearTrap: {
+    name: 'Bear trap',
+    spot: 'rug',
+    damage: [30, 70, 150],
+    effect: { kind: 'snared', seconds: [2, 3, 4] },
+    cry: 'SNAP!',
+    does: 'under a rug: grabs the leg',
   },
-  propaneTank: {
-    dangerous: true,
-    blast: 2.5,
-    effect: { kind: 'burning', seconds: 6 },
-    style: 'propane',
-    adds: 'fireball, sets on fire',
+  propaneTrap: {
+    name: 'Propane trap',
+    spot: 'container',
+    damage: [30, 70, 150],
+    blast: [2, 2.5, 3],
+    effect: { kind: 'burning', seconds: [4, 6, 8] },
+    cry: 'Hiss... fireball!',
+    does: 'in a drawer or safe: fireball',
   },
-  revolver: { dangerous: true, style: 'doorGun', adds: 'a gunshot' },
-  springSnap: {
-    dangerous: true,
-    effect: { kind: 'snared', seconds: 2 },
-    style: 'snap',
-    adds: 'grabs the leg (stuck 2 s)',
+  anvilTrap: {
+    name: 'Anvil trap',
+    spot: 'door',
+    damage: [30, 70, 150],
+    effect: { kind: 'stunned', seconds: [1.5, 2.5, 3.5] },
+    cry: 'CLANG!',
+    does: 'over a door: drops on whoever opens it',
   },
-  battery: {
-    dangerous: false,
-    effect: { kind: 'stunned', seconds: 3 },
-    style: 'snap',
-    adds: 'electric shock (stunned)',
+  proxMine: {
+    name: 'Proximity mine',
+    spot: 'wall',
+    damage: [30, 70, 150],
+    blast: [2.5, 3, 3.5],
+    effect: { kind: 'burning', seconds: [4, 6, 8] },
+    cry: 'BOOM!',
+    does: 'thrown onto a wall: blows up when someone comes close',
   },
-  string: { dangerous: false, style: 'snap', adds: 'a tripwire' },
-} as const satisfies Partial<Record<ItemKind, TrapPartDef>>;
+} as const satisfies Record<TrapKind, TrapDef>;
 
-export type TrapPartKind = keyof typeof TRAP_PARTS;
+/** How each level behaves. */
+export const TRAP_LEVELS = {
+  names: ['Level 1', 'Level 2', 'Level 3'],
+  /** Seconds holding still to set one. */
+  armSeconds: [1, 2, 3.5] as PerLevel,
+  /**
+   * How close another spy must be to spot it: level 1 blinks, so anyone who
+   * can see into its room spots it; level 2 only up close; level 3 never
+   * (only a scanner shows it).
+   */
+  spotRange: [Infinity, 3, 0] as PerLevel,
+} as const;
 
-/** Which part decides the look, strongest first. */
-const STYLE_ORDER: readonly TrapPartKind[] = [
-  'explosive',
-  'propaneTank',
-  'revolver',
-  'springSnap',
-  'battery',
-  'string',
-];
-
-/** Names by number of parts. */
-export const TRAP_LEVEL_NAMES = ['Simple', 'Nasty', 'Deadly'] as const;
-
-/** Most parts a trap can have. */
-export const MAX_TRAP_PARTS = 3;
-
-export function isTrapPart(kind: ItemKind): kind is TrapPartKind {
-  return kind in TRAP_PARTS;
+export function isTrapKind(kind: ItemKind | string): kind is TrapKind {
+  return Object.hasOwn(TRAPS, kind);
 }
 
-/** Placeable on its own (without crafting). */
-export function isDangerousPart(kind: ItemKind): boolean {
-  return isTrapPart(kind) && TRAP_PARTS[kind].dangerous;
+/** A trap item's level (missing means 1). */
+export function trapLevel(item: { level?: number }): TrapLevel {
+  const l = item.level ?? 1;
+  return (l >= 3 ? 3 : l <= 1 ? 1 : 2) as TrapLevel;
 }
 
-/** Parts that make a trap: 1 dangerous part, or 2-3 parts with at least one dangerous. */
-export function validTrap(parts: readonly ItemKind[]): parts is TrapPartKind[] {
-  return (
-    parts.length >= 1 &&
-    parts.length <= MAX_TRAP_PARTS &&
-    parts.every(isTrapPart) &&
-    parts.some(isDangerousPart)
-  );
+/** "Bear trap (level 2)". */
+export function trapLabel(kind: TrapKind, level: TrapLevel): string {
+  return `${TRAPS[kind].name} (level ${level})`;
 }
 
-/** Parts the trap item in your bag is made of: a crafted trap's parts, or a single part. */
-export function trapParts(item: {
-  kind: ItemKind;
-  parts?: readonly ItemKind[];
-}): ItemKind[] | null {
-  if (item.kind === 'rigTrap') return item.parts ? [...item.parts] : null;
-  return isDangerousPart(item.kind) ? [item.kind] : null;
+export function trapDamage(kind: TrapKind, level: TrapLevel): number {
+  return TRAPS[kind].damage[level - 1]!;
 }
 
-export function trapStyle(parts: readonly ItemKind[]): TrapKind {
-  for (const k of STYLE_ORDER) if (parts.includes(k)) return TRAP_PARTS[k].style;
-  return 'snap';
+export function trapBlast(kind: TrapKind, level: TrapLevel): number {
+  const d: TrapDef = TRAPS[kind];
+  return d.blast ? d.blast[level - 1]! : 0;
 }
 
-/** Biggest blast radius among the parts, or 0. */
-export function trapBlast(parts: readonly ItemKind[]): number {
-  let r = 0;
-  for (const k of parts)
-    if (isTrapPart(k)) r = Math.max(r, (TRAP_PARTS[k] as TrapPartDef).blast ?? 0);
-  return r;
-}
-
-export function trapEffects(
-  parts: readonly ItemKind[],
-): { kind: 'snared' | EffectKind; seconds: number }[] {
-  const out: { kind: 'snared' | EffectKind; seconds: number }[] = [];
-  for (const k of parts) {
-    const e = isTrapPart(k) ? (TRAP_PARTS[k] as TrapPartDef).effect : undefined;
-    if (e && !out.some((x) => x.kind === e.kind)) out.push(e);
-  }
-  return out;
-}
-
-/** "Nasty trap", "Deadly trap" (a single part keeps its own name). */
-export function trapName(parts: readonly ItemKind[]): string {
-  return `${TRAP_LEVEL_NAMES[Math.max(0, Math.min(parts.length, MAX_TRAP_PARTS) - 1)]} trap`;
+export function trapEffect(
+  kind: TrapKind,
+  level: TrapLevel,
+): { kind: 'snared' | EffectKind; seconds: number } | null {
+  const d: TrapDef = TRAPS[kind];
+  return d.effect ? { kind: d.effect.kind, seconds: d.effect.seconds[level - 1]! } : null;
 }

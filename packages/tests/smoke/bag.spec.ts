@@ -7,9 +7,7 @@ const phase = (p: Page) =>
 const send = (p: Page, m: object) =>
   p.evaluate((m) => (window as unknown as { __send: (m: object) => void }).__send(m), m);
 
-test('iPad: the hotbar switches guns, the bag crafts a trap from picked parts', async ({
-  browser,
-}) => {
+test('iPad: the hotbar switches guns, the bag upgrades a trap', async ({ browser }) => {
   const ipad = devices['iPad Pro 11 landscape'];
   const ctx = await browser.newContext({ ...ipad });
   const p = await ctx.newPage();
@@ -17,7 +15,7 @@ test('iPad: the hotbar switches guns, the bag crafts a trap from picked parts', 
   await p.tap('#solo');
   await p.tap('#ready');
   await expect.poll(() => phase(p), { timeout: 15000 }).toBe('playing');
-  for (const kind of ['handgun', 'rpg', 'explosive', 'battery', 'string', 'lockpick'])
+  for (const kind of ['handgun', 'rpg', 'bearTrap', 'trapUpgrade', 'trapUpgrade', 'lockpick'])
     await send(p, { t: 'debugGive', kind });
   await expect(p.locator('#toast')).toContainText('Lockpick');
   await expect(p.locator('#hotbar .tile')).toHaveCount(4); // fists, handgun, RPG, bag
@@ -27,17 +25,21 @@ test('iPad: the hotbar switches guns, the bag crafts a trap from picked parts', 
   await expect(p.locator('#hud')).toContainText('RPG (2)');
   await p.screenshot({ path: `${SHOTS}/bag-1-hotbar.png` });
 
-  // Open the bag, pick the explosive and the battery, craft a nasty trap.
+  // Open the bag, pick the bear trap, upgrade it twice.
   await p.tap('#hotbar .bagbutton');
   await expect(p.locator('#bag')).toBeVisible();
-  await p.tap('#bag .tile:has-text("Plastic explosive")');
-  await expect(p.locator('#bag .craftbar')).toContainText('Add one or two more parts');
-  await p.tap('#bag .tile:has-text("Battery")');
-  await expect(p.locator('#bag .craftbar')).toContainText('Makes a Nasty trap: 85 damage');
+  const bear = p.locator('#bag .tile:has-text("Bear trap")');
+  await bear.tap();
+  await expect(bear).toHaveClass(/selected/);
+  await expect(bear).toContainText('L1');
+  await expect(p.locator('#bag .craftbar')).toContainText('Bear trap (level 2), 70 damage');
   await p.screenshot({ path: `${SHOTS}/bag-2-picked.png` });
   await p.tap('#bag .craftbar .craft');
-  await expect(p.locator('#bag .tile:has-text("Nasty trap")')).toHaveClass(/selected/);
-  await expect(p.locator('#bag .tile:has-text("Plastic explosive")')).toHaveCount(0);
+  await expect(bear).toContainText('L2');
+  await expect(p.locator('#bag .craftbar')).toContainText('Bear trap (level 3), 150 damage');
+  await p.tap('#bag .craftbar .craft');
+  await expect(bear).toContainText('L3');
+  await expect(p.locator('#bag .craftbar .craft')).toBeDisabled();
   await p.screenshot({ path: `${SHOTS}/bag-3-crafted.png` });
   await p.tap('#bag .close');
   await expect(p.locator('#bag')).toBeHidden();

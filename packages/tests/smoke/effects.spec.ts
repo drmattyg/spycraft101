@@ -13,19 +13,15 @@ test('a proximity mine sets you on fire; the HUD says so', async ({ browser }) =
   await p.click('#solo');
   await p.click('#ready');
   await expect.poll(() => phase(p), { timeout: 15000 }).toBe('playing');
-  // Plastic explosive works on its own as a simple trap: look down and press T.
-  await send(p, { t: 'debugGive', kind: 'explosive' });
-  await p.evaluate(() => (window as unknown as { __look: (p: number) => void }).__look(-1.2));
-  await expect(p.locator('#prompt')).toContainText(/\[T\] (set|hide) the plastic explosive/);
+  // T throws a proximity mine at the wall you face; walk up to it.
+  await send(p, { t: 'debugGive', kind: 'proxMine' });
+  await expect(p.locator('#toast')).toContainText('Proximity mine (level 1)');
   await p.keyboard.press('KeyT');
-  await expect(p.locator('#feed')).toContainText('Simple trap armed', { timeout: 6000 });
-  await p.evaluate(() => (window as unknown as { __look: (p: number) => void }).__look(0));
-  // Walk away from it and back.
-  await p.keyboard.down('KeyS');
-  await p.waitForTimeout(700);
-  await p.keyboard.up('KeyS');
+  await expect(p.locator('#feed')).toContainText('Proximity mine (level 1) thrown', {
+    timeout: 6000,
+  });
   await p.keyboard.down('KeyW');
-  await expect(p.locator('#hud')).toContainText('ON FIRE', { timeout: 5000 });
+  await expect(p.locator('#hud')).toContainText('ON FIRE', { timeout: 15000 });
   await p.keyboard.up('KeyW');
   await p.waitForTimeout(200);
   await p.screenshot({ path: `${SHOTS}/10-on-fire.png` });

@@ -13,8 +13,10 @@ import {
   WEAPONS,
   findFurniture,
   ringAngle,
-  trapName,
-  trapParts,
+  TRAPS,
+  isTrapKind,
+  trapLabel as trapKindLabel,
+  trapLevel,
   weaponOfItem,
   wrapAngle,
   findTarget,
@@ -515,7 +517,7 @@ const toast = document.createElement('div');
 toast.id = 'toast';
 document.body.append(toast);
 function showGot(it: Item): void {
-  const name = it.kind === 'rigTrap' ? trapName(it.parts ?? []) : ITEMS[it.kind].name;
+  const name = isTrapKind(it.kind) ? trapKindLabel(it.kind, trapLevel(it)) : ITEMS[it.kind].name;
   const line = Object.assign(document.createElement('div'), {
     textContent: `+ ${icon(it.kind)} ${name}`,
   });
@@ -701,31 +703,29 @@ function equipSlot(n: number): void {
   if (n < slots.length) socket.send({ t: 'action', kind: 'equip', itemId: slots[n]?.id ?? null });
 }
 
-/** The trap item T will place. */
+/** The trap item T will place: the one picked in the bag, else the first. */
 function trapItem(): Item | undefined {
   if (me.placing) return inventory.find((i) => i.id === me.placing!.itemId);
-  const sel = inventory.find((i) => i.id === selectedTrap);
-  // Crafted traps first, then dangerous parts on their own.
-  return (
-    sel ??
-    inventory.find((i) => i.kind === 'rigTrap') ??
-    inventory.find((i) => trapParts(i) !== null)
-  );
+  const sel = inventory.find((i) => i.id === selectedTrap && isTrapKind(i.kind));
+  return sel ?? inventory.find((i) => isTrapKind(i.kind));
 }
 
-/** "Nasty trap", or a single part's own name. */
+/** "bear trap (level 2)". */
 function trapLabel(it: Item): string {
-  const parts = trapParts(it) ?? [];
-  return parts.length === 1 ? ITEMS[parts[0]!].name.toLowerCase() : trapName(parts).toLowerCase();
+  return isTrapKind(it.kind) ? trapKindLabel(it.kind, trapLevel(it)).toLowerCase() : '';
 }
 
-/** Looking down with a trap: where T puts it. Doors and containers say so in their own prompt. */
-function placePrompt(b: Building, mover: MoverState): string | null {
+/** With nothing else in view: what T does with your trap. */
+function placePrompt(): string | null {
   const t = trapItem();
-  if (!t || mover.pitch > -TUNING.player.lookDownPitch) return null;
-  return findFurniture(b, mover, ['rug'])
-    ? `[T] hide the ${trapLabel(t)} under the rug`
-    : `[T] set the ${trapLabel(t)} on the floor`;
+  if (!t || !isTrapKind(t.kind)) return null;
+  const where = {
+    rug: 'hide it under a rug in this room',
+    container: 'hide it in a closed drawer or safe here',
+    door: 'hang it over a closed door here',
+    wall: 'throw it at the wall you face',
+  }[TRAPS[t.kind].spot];
+  return `[T] ${trapLabel(t)}: ${where}`;
 }
 
 /** Items showing in opened containers in a room, where they are drawn. */
@@ -742,8 +742,6 @@ function insideItems(room: number): { id: number; kind: ItemKind; pos: Vec3 }[] 
 }
 
 function promptFor(b: Building, mover: MoverState): string {
-  const place = placePrompt(b, mover);
-  if (place) return place;
   const inside = insideItems(roomAt(mover.pos));
   const t = findTarget(b, mover, [...floorItems, ...inside], { bags });
   const hasKey = inventory.some((i) => i.kind === 'key');
@@ -751,9 +749,8 @@ function promptFor(b: Building, mover: MoverState): string {
   if (snips && (!t || mover.pitch <= -TUNING.player.lookDownPitch)) {
     const rug = findFurniture(b, mover, ['rug']);
     if (rug) return '[R] check under the rug for a trap';
-    if (mover.pitch <= -TUNING.player.lookDownPitch) return '[R] check the floor for a mine';
   }
-  if (!t) return '';
+  if (!t) return placePrompt() ?? '';
   if (t.kind === 'bag') return '[E] take everything from the dropped bag';
   if (t.kind === 'floorItem') {
     const it = floorItems.find((f) => f.id === t.itemId) ?? inside.find((f) => f.id === t.itemId);
@@ -779,10 +776,7 @@ function promptFor(b: Building, mover: MoverState): string {
       t.furniture.kind === 'painting'
         ? 'pick the wall safe behind the painting'
         : `open the ${name}`;
-    const ti = trapItem();
-    const hide =
-      ti && FURNITURE[t.furniture.kind].container ? `  [T] hide the ${trapLabel(ti)} in it` : '';
-    return `[E] ${what}${hide}`;
+    return `[E] ${what}`;
   }
   const d = doorStates[t.door.id];
   if (d?.broken) return 'Smashed door';
@@ -793,9 +787,7 @@ function promptFor(b: Building, mover: MoverState): string {
     if (pick) return `[E] pick the lock (quiet)${hasKey ? key : '  [F] kick it (loud)'}${snip}`;
     return `[E] kick the locked door (loud)${key}${snip}`;
   }
-  const ti = trapItem();
-  const rig = ti && !d?.open ? `  [T] rig the ${trapLabel(ti)} to it` : '';
-  return `[E] ${d?.open ? 'close' : 'open'} door${key}${rig}${snip}`;
+  return `[E] ${d?.open ? 'close' : 'open'} door${key}${snip}`;
 }
 
 /** Shown when the mouse isn't captured: one click on the game view turns mouse look back on. */
@@ -1021,7 +1013,7 @@ function frame(now: number): void {
     if (p === 'placeTrap') {
       const t = trapItem();
       if (t) socket.send({ t: 'action', kind: 'placeTrap', itemId: t.id });
-      else say('No trap in your bag. Press Tab to craft one.');
+      else say('No trap in your bag. Search drawers and cabinets.');
     }
     if (p === 'scanner') socket.send({ t: 'action', kind: 'useScanner' });
     if (p === 'disarm') socket.send({ t: 'action', kind: 'disarm' });
