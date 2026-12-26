@@ -67,6 +67,9 @@ const DEATH_CAM = { fall: 0.6, floorEye: 0.25, roll: 1.25, pitch: 0.25 };
 const SHAKE = { boom: 0.25, boomRange: 12, stunned: 0.04, decay: 0.9 };
 /** Rapid fire shows its word at most this often, ms. */
 const WORD_GAP_MS = 600;
+/** Anvil traps: a shelf above the door on each side, and the anvil's size on it. */
+const ANVIL = { shelfDepth: 0.3, shelfWidth: 0.6, lift: 0.12, scale: 1.5 };
+
 /** Comic sound-effect words for each gun: the word and its colour. */
 const SHOT_WORDS: Partial<Record<WeaponKind, [string, string]>> = {
   handgun: ['BANG!', '#ffd000'],
@@ -360,16 +363,38 @@ export class GameScene {
       }
       const door = t.door === null ? undefined : b.doors[t.door];
       if (door) {
-        // The anvil sits on top of the door frame.
-        const anvil = trapModel('anvilTrap', t.level);
-        anvil.scale.setScalar(MINE_SCALE);
+        // An anvil on a little shelf above the door, on both sides of the wall, so it shows
+        // from either room.
         const c = {
           x: (door.box.min.x + door.box.max.x) / 2,
           z: (door.box.min.z + door.box.max.z) / 2,
         };
-        anvil.position.set(c.x, door.box.max.y + 0.02, c.z);
-        if (door.along === 'z') anvil.rotation.y = Math.PI / 2;
-        g.add(anvil);
+        const n = door.along === 'x' ? { x: 0, z: 1 } : { x: 1, z: 0 };
+        const half =
+          door.along === 'x'
+            ? (door.box.max.z - door.box.min.z) / 2
+            : (door.box.max.x - door.box.min.x) / 2;
+        for (const side of [-1, 1]) {
+          const out = half + ANVIL.shelfDepth / 2;
+          const x = c.x + n.x * side * out;
+          const z = c.z + n.z * side * out;
+          const y = door.box.max.y + ANVIL.lift;
+          const shelf = new THREE.Mesh(
+            new THREE.BoxGeometry(
+              door.along === 'x' ? ANVIL.shelfWidth : ANVIL.shelfDepth,
+              0.04,
+              door.along === 'x' ? ANVIL.shelfDepth : ANVIL.shelfWidth,
+            ),
+            this.mat(0x6a4a2a),
+          );
+          shelf.position.set(x, y - 0.02, z);
+          g.add(shelf);
+          const anvil = trapModel('anvilTrap', t.level);
+          anvil.scale.multiplyScalar(ANVIL.scale);
+          anvil.position.set(x, y, z);
+          if (door.along === 'z') anvil.rotation.y = Math.PI / 2;
+          g.add(anvil);
+        }
       }
       if (t.pos) {
         // A proximity mine stuck on a wall (face out along the normal), or lying on the floor.
